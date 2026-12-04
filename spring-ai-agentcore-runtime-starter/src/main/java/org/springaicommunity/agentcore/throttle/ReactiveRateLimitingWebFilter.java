@@ -91,8 +91,9 @@ public class ReactiveRateLimitingWebFilter implements WebFilter {
 	}
 
 	// The raw path of "/invocations;x=1" or "/%69nvocations" would not match, yet the
-	// request reaches the endpoint: match the path the way handler mappings do, decoded
-	// and without matrix variables, within the application's base path
+	// request reaches the endpoint: match the path the way handler mappings do with the
+	// default PathPatternParser, decoded and without matrix variables, within the
+	// application's base path
 	private static String endpoint(PathContainer path) {
 		if (INVOCATIONS.matches(path)) {
 			return ThrottleConfiguration.INVOCATIONS_PATH;
