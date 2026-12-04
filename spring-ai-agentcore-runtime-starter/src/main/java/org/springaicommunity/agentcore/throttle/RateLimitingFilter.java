@@ -36,7 +36,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 
 /**
- * Servlet filter that applies per-client rate limits.
+ * Servlet filter that applies per-client rate limits. Clients are identified by the
+ * remote address of the connection ({@link ClientKeys}), not by request headers.
  * <p>
  * The {@link #buckets} field is package-private for tests in this package only; it is not
  * part of the public API. Tests that assert on cache size should call
@@ -46,10 +47,6 @@ import org.springframework.http.MediaType;
  * @author Maximilian Schellhorn
  */
 public class RateLimitingFilter implements Filter {
-
-	private static final String DEFAULT_CLIENT_ID = "default";
-
-	private static final String X_FORWARDED_FOR_HEADER = "X-Forwarded-For";
 
 	private static final String ERROR_RESPONSE = """
 			{"error":"Rate limit exceeded"}""";
@@ -80,13 +77,13 @@ public class RateLimitingFilter implements Filter {
 		var httpRequest = (HttpServletRequest) request;
 		var httpResponse = (HttpServletResponse) response;
 
-		var path = httpRequest.getRequestURI();
-		if (path == null || !this.shouldApplyRateLimit(path)) {
+		var path = pathWithinApplication(httpRequest);
+		if (!this.shouldApplyRateLimit(path)) {
 			chain.doFilter(request, response);
 			return;
 		}
 
-		var bucket = this.getBucket(this.getClientId(httpRequest), path);
+		var bucket = this.getBucket(ClientKeys.of(httpRequest.getRemoteAddr()), path);
 		if (bucket.tryConsume(1)) {
 			chain.doFilter(request, response);
 		}
@@ -99,18 +96,18 @@ public class RateLimitingFilter implements Filter {
 		}
 	}
 
+	// The request URI is raw: "/invocations;x=1" and "/%69nvocations" reach the endpoint
+	// but would not match. The servlet path and path info are decoded and normalized,
+	// have no path parameters and exclude the context path.
+	private static String pathWithinApplication(HttpServletRequest request) {
+		var servletPath = request.getServletPath();
+		var pathInfo = request.getPathInfo();
+		return ((servletPath != null) ? servletPath : "") + ((pathInfo != null) ? pathInfo : "");
+	}
+
 	private boolean shouldApplyRateLimit(String path) {
 		var limit = this.pathLimits.get(path);
 		return limit != null && limit > 0;
-	}
-
-	private String getClientId(HttpServletRequest request) {
-		var forwardedFor = request.getHeader(X_FORWARDED_FOR_HEADER);
-		if (forwardedFor != null && !forwardedFor.isEmpty()) {
-			return forwardedFor.split(",")[0].trim();
-		}
-		var remoteAddr = request.getRemoteAddr();
-		return (remoteAddr != null) ? remoteAddr : DEFAULT_CLIENT_ID;
 	}
 
 	private Bucket getBucket(String clientId, String path) {

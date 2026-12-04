@@ -16,7 +16,6 @@
 
 package org.springaicommunity.agentcore.throttle;
 
-import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
@@ -29,25 +28,30 @@ import reactor.core.publisher.Mono;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.server.PathContainer;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 /**
- * Reactive web filter that applies per-client rate limits.
+ * Reactive web filter that applies per-client rate limits. Clients are identified by the
+ * remote address of the connection ({@link ClientKeys}), not by request headers.
  *
  * @author Matej Nedic
  */
 public class ReactiveRateLimitingWebFilter implements WebFilter {
 
-	private static final String DEFAULT_CLIENT_ID = "default";
-
-	private static final String X_FORWARDED_FOR_HEADER = "X-Forwarded-For";
-
 	private static final byte[] ERROR_RESPONSE = """
 			{"error":"Rate limit exceeded"}""".getBytes(StandardCharsets.UTF_8);
+
+	private static final PathPattern INVOCATIONS = PathPatternParser.defaultInstance
+		.parse(ThrottleConfiguration.INVOCATIONS_PATH);
+
+	private static final PathPattern PING = PathPatternParser.defaultInstance.parse(ThrottleConfiguration.PING_PATH);
 
 	private static final long DEFAULT_MAX_BUCKETS = 10_000;
 
@@ -70,12 +74,12 @@ public class ReactiveRateLimitingWebFilter implements WebFilter {
 	@Override
 	public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
 		ServerHttpRequest request = exchange.getRequest();
-		String path = request.getPath().value();
-		if (!this.shouldApplyRateLimit(path)) {
+		String path = endpoint(request.getPath().pathWithinApplication());
+		if (path == null || !this.shouldApplyRateLimit(path)) {
 			return chain.filter(exchange);
 		}
 
-		Bucket bucket = this.getBucket(this.getClientId(request), path);
+		Bucket bucket = this.getBucket(ClientKeys.of(request.getRemoteAddress()), path);
 		if (bucket.tryConsume(1)) {
 			return chain.filter(exchange);
 		}
@@ -86,18 +90,20 @@ public class ReactiveRateLimitingWebFilter implements WebFilter {
 		return response.writeWith(Mono.just(response.bufferFactory().wrap(ERROR_RESPONSE)));
 	}
 
+	// The raw path of "/invocations;x=1" or "/%69nvocations" would not match, yet the
+	// request reaches the endpoint: match the path the way handler mappings do with the
+	// default PathPatternParser, decoded and without matrix variables, within the
+	// application's base path
+	private static String endpoint(PathContainer path) {
+		if (INVOCATIONS.matches(path)) {
+			return ThrottleConfiguration.INVOCATIONS_PATH;
+		}
+		return (PING.matches(path)) ? ThrottleConfiguration.PING_PATH : null;
+	}
+
 	private boolean shouldApplyRateLimit(String path) {
 		Integer limit = this.pathLimits.get(path);
 		return limit != null && limit > 0;
-	}
-
-	private String getClientId(ServerHttpRequest request) {
-		String forwardedFor = request.getHeaders().getFirst(X_FORWARDED_FOR_HEADER);
-		if (forwardedFor != null && !forwardedFor.isEmpty()) {
-			return forwardedFor.split(",")[0].trim();
-		}
-		InetSocketAddress remoteAddress = request.getRemoteAddress();
-		return (remoteAddress != null) ? remoteAddress.getHostString() : DEFAULT_CLIENT_ID;
 	}
 
 	private Bucket getBucket(String clientId, String path) {

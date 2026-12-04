@@ -228,7 +228,18 @@ agentcore.throttle.ping-limit=200
 {"error":"Rate limit exceeded"}
 ```
 
-Rate limits are applied per client IP address and reset every minute.
+Rate limits are applied per client and reset every minute. A client is identified by the remote address of the connection, and IPv6 addresses are grouped by their `/64` prefix. Request headers such as `X-Forwarded-For` are not read, because clients can set them to any value. The limits apply to the endpoints however their path is written (for example `/invocations;x=1` or `/%69nvocations`) and under a context path or WebFlux base path.
+
+Behind a load balancer or reverse proxy, every request comes from the proxy's address, so all clients share one limit unless the server replaces the remote address with the client's. Only some forwarded-header setups do that safely:
+
+| Setup | Remote address used for the limit |
+|---|---|
+| Default (no forwarded-header support) | The connection's peer. Safe, but one limit for everyone behind a proxy |
+| Tomcat with `server.forward-headers-strategy=native` | The rightmost `X-Forwarded-For` entry that is not a trusted proxy. Trusted proxies match `server.tomcat.remoteip.internal-proxies`, which defaults to all private and loopback addresses: restrict it to your proxies' addresses if other hosts on the private network can reach the application |
+| Reactor Netty (WebFlux) with `native` | The leftmost `X-Forwarded-For` value, which clients can set |
+| `server.forward-headers-strategy=framework` (servlet or WebFlux) | The leftmost `X-Forwarded-For` value, which clients can set |
+
+Spring Boot turns on `native` by itself when it detects Kubernetes. For a WebFlux application on Kubernetes, set `server.forward-headers-strategy=none` unless the proxy in front of it replaces `X-Forwarded-For` rather than appending to it.
 
 ## API Reference
 
