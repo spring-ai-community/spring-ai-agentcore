@@ -55,8 +55,8 @@ class RateLimitingFilterBucketCacheTests {
 
 		for (int i = 0; i < 4; i++) {
 			HttpServletRequest request = mock(HttpServletRequest.class);
-			given(request.getRequestURI()).willReturn(ThrottleConfiguration.INVOCATIONS_PATH);
-			given(request.getHeader("X-Forwarded-For")).willReturn("10.0.1." + i);
+			given(request.getServletPath()).willReturn(ThrottleConfiguration.INVOCATIONS_PATH);
+			given(request.getRemoteAddr()).willReturn("10.0.1." + i);
 			filter.doFilter(request, response, chain);
 		}
 
@@ -72,8 +72,8 @@ class RateLimitingFilterBucketCacheTests {
 		given(response.getWriter()).willReturn(new PrintWriter(body));
 
 		HttpServletRequest request = mock(HttpServletRequest.class);
-		given(request.getRequestURI()).willReturn(ThrottleConfiguration.INVOCATIONS_PATH);
-		given(request.getHeader("X-Forwarded-For")).willReturn("192.168.0.1");
+		given(request.getServletPath()).willReturn(ThrottleConfiguration.INVOCATIONS_PATH);
+		given(request.getRemoteAddr()).willReturn("192.168.0.1");
 
 		filter.doFilter(request, response, chain);
 		assertThat(bucketCountAfterMaintenance(filter)).isEqualTo(1);
@@ -91,8 +91,8 @@ class RateLimitingFilterBucketCacheTests {
 		given(response.getWriter()).willReturn(new PrintWriter(body));
 
 		HttpServletRequest request = mock(HttpServletRequest.class);
-		given(request.getRequestURI()).willReturn(ThrottleConfiguration.INVOCATIONS_PATH);
-		given(request.getHeader("X-Forwarded-For")).willReturn("10.0.1.1");
+		given(request.getServletPath()).willReturn(ThrottleConfiguration.INVOCATIONS_PATH);
+		given(request.getRemoteAddr()).willReturn("10.0.1.1");
 
 		filter.doFilter(request, response, chain);
 		filter.doFilter(request, response, chain);
@@ -110,8 +110,8 @@ class RateLimitingFilterBucketCacheTests {
 		given(response.getWriter()).willReturn(new PrintWriter(body));
 
 		HttpServletRequest request = mock(HttpServletRequest.class);
-		given(request.getRequestURI()).willReturn(ThrottleConfiguration.INVOCATIONS_PATH);
-		given(request.getHeader("X-Forwarded-For")).willReturn("10.0.2.2");
+		given(request.getServletPath()).willReturn(ThrottleConfiguration.INVOCATIONS_PATH);
+		given(request.getRemoteAddr()).willReturn("10.0.2.2");
 
 		filter.doFilter(request, response, chain);
 		filter.doFilter(request, response, chain);
@@ -128,8 +128,8 @@ class RateLimitingFilterBucketCacheTests {
 		given(response.getWriter()).willReturn(new PrintWriter(body));
 
 		HttpServletRequest request = mock(HttpServletRequest.class);
-		given(request.getRequestURI()).willReturn(ThrottleConfiguration.INVOCATIONS_PATH);
-		given(request.getHeader("X-Forwarded-For")).willReturn("192.168.0.3");
+		given(request.getServletPath()).willReturn(ThrottleConfiguration.INVOCATIONS_PATH);
+		given(request.getRemoteAddr()).willReturn("192.168.0.3");
 
 		filter.doFilter(request, response, chain);
 		Thread.sleep(80L);
@@ -149,8 +149,8 @@ class RateLimitingFilterBucketCacheTests {
 		given(response.getWriter()).willReturn(new PrintWriter(body));
 
 		HttpServletRequest request = mock(HttpServletRequest.class);
-		given(request.getRequestURI()).willReturn(ThrottleConfiguration.INVOCATIONS_PATH);
-		given(request.getHeader("X-Forwarded-For")).willReturn("192.168.0.4");
+		given(request.getServletPath()).willReturn(ThrottleConfiguration.INVOCATIONS_PATH);
+		given(request.getRemoteAddr()).willReturn("192.168.0.4");
 
 		filter.doFilter(request, response, chain);
 		filter.doFilter(request, response, chain);
