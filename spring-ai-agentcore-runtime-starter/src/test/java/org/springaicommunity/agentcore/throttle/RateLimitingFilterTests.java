@@ -21,20 +21,21 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springaicommunity.agentcore.annotation.AgentCoreInvocation;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.annotation.DirtiesContext.ClassMode;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
@@ -43,8 +44,6 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
 		properties = { "agentcore.throttle.invocations-limit=2", "agentcore.throttle.ping-limit=3" })
-// all requests come from one address, so each test needs fresh buckets
-@DirtiesContext(classMode = ClassMode.AFTER_EACH_TEST_METHOD)
 class RateLimitingFilterTests {
 
 	@LocalServerPort
@@ -53,6 +52,15 @@ class RateLimitingFilterTests {
 	private final RestTemplate restTemplate = new RestTemplate();
 
 	private final HttpClient httpClient = HttpClient.newHttpClient();
+
+	@Autowired
+	private FilterRegistrationBean<RateLimitingFilter> rateLimitingFilter;
+
+	// all requests come from one address, so each test needs fresh buckets
+	@BeforeEach
+	void resetBuckets() {
+		this.rateLimitingFilter.getFilter().buckets.invalidateAll();
+	}
 
 	@Test
 	void shouldThrottleInvocationsEndpoint() {

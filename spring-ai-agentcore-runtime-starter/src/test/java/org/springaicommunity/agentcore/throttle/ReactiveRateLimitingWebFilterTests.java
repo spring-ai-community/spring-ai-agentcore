@@ -27,6 +27,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springaicommunity.agentcore.annotation.AgentCoreInvocation;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -34,18 +35,13 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.annotation.DirtiesContext.ClassMode;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(classes = ReactiveRateLimitingWebFilterTests.ReactiveTestApp.class,
-		webEnvironment = WebEnvironment.RANDOM_PORT,
-		properties = { "spring.main.web-application-type=reactive", "agentcore.throttle.invocations-limit=2",
-				"agentcore.throttle.ping-limit=3" })
-// all requests come from one address, so each test needs fresh buckets
-@DirtiesContext(classMode = ClassMode.AFTER_EACH_TEST_METHOD)
+		webEnvironment = WebEnvironment.RANDOM_PORT, properties = { "spring.main.web-application-type=reactive",
+				"agentcore.throttle.invocations-limit=2", "agentcore.throttle.ping-limit=3" })
 class ReactiveRateLimitingWebFilterTests {
 
 	private static final String X_FORWARDED_FOR = "X-Forwarded-For";
@@ -57,8 +53,13 @@ class ReactiveRateLimitingWebFilterTests {
 
 	private final HttpClient httpClient = HttpClient.newHttpClient();
 
+	@Autowired
+	private ReactiveRateLimitingWebFilter rateLimitingFilter;
+
+	// all requests come from one address, so each test needs fresh buckets
 	@BeforeEach
 	void setUp() {
+		this.rateLimitingFilter.buckets.invalidateAll();
 		this.webTestClient = WebTestClient.bindToServer().baseUrl("http://localhost:" + this.port).build();
 	}
 

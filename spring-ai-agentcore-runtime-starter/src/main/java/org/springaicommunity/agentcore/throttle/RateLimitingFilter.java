@@ -98,8 +98,7 @@ public class RateLimitingFilter implements Filter {
 
 	// The request URI is raw: "/invocations;x=1" and "/%69nvocations" reach the endpoint
 	// but would not match. The servlet path and path info are decoded and normalized,
-	// have
-	// no path parameters and exclude the context path.
+	// have no path parameters and exclude the context path.
 	private static String pathWithinApplication(HttpServletRequest request) {
 		var servletPath = request.getServletPath();
 		var pathInfo = request.getPathInfo();
