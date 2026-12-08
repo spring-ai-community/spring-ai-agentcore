@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
@@ -199,76 +200,103 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 	}
 
 	private void runEvaluation(ChatClientRequest request, ChatClientResponse response) {
-		if (this.async) {
-			CompletableFuture.runAsync(() -> this.doEvaluate(request, response), this.executor);
-		}
-		else {
-			this.doEvaluate(request, response);
-		}
-	}
-
-	private void doEvaluate(ChatClientRequest request, ChatClientResponse response) {
 		String sessionId = this.extractSessionId(request);
 		String traceId = UUID.randomUUID().toString().replace("-", "").substring(0, 32);
 
+		if (this.async) {
+			// The pool thread builds the spans, submits one task per
+			// evaluator and returns without waiting for them. A pool thread
+			// that waits for tasks queued to its own pool deadlocks the pool
+			// once every thread does it.
+			CompletableFuture.supplyAsync(() -> this.buildSpans(request, response, traceId, sessionId), this.executor)
+				.thenCompose((spans) -> (spans != null) ? this.evaluateAsync(response, sessionId, traceId, spans)
+						: CompletableFuture.completedFuture(null))
+				.exceptionally((ex) -> {
+					this.recordFailure(sessionId, unwrap(ex));
+					return null;
+				});
+			return;
+		}
 		try {
-			String userPrompt = this.extractUserPrompt(request);
-			String assistantResponse = this.extractAssistantResponse(response);
-
-			if (userPrompt == null || assistantResponse == null) {
-				logger.debug("Skipping evaluation: missing prompt or response");
+			List<Map<String, Object>> spans = this.buildSpans(request, response, traceId, sessionId);
+			if (spans == null) {
 				return;
 			}
-
-			// Build OTel-compatible spans and events
-			SpanEventBuilder spanBuilder = SpanEventBuilder.agentInvocation(traceId, sessionId)
-				.promptEvent(userPrompt)
-				.completionEvent(assistantResponse)
-				.modelId(this.extractModelId(response))
-				.finishReason(this.extractFinishReason(response))
-				.tokenUsage(this.extractInputTokens(response), this.extractOutputTokens(response))
-				.history((this.includeHistory) ? this.extractHistory(request) : List.of());
-
-			List<Map<String, Object>> spans = spanBuilder.buildSessionSpans();
-
 			Instant start = Instant.now();
-			// Run all configured evaluators in parallel on the advisor's executor.
-			// Latency drops from sum(per-evaluator) to max(per-evaluator) on the
-			// synchronous path and reduces wall-clock work on the async path too.
+			// Run all configured evaluators in parallel on the advisor's executor
 			List<EvaluationResult> results = this.client.evaluateAll(this.evaluatorIds, spans, this.executor);
-			Duration latency = Duration.between(start, Instant.now());
-
-			// Record metrics
-			if (this.metrics != null) {
-				for (EvaluationResult r : results) {
-					String evaluatorId = (r.evaluatorId() != null) ? r.evaluatorId() : "unknown";
-					if (r.isError()) {
-						this.metrics.recordError(evaluatorId, r.errorCode());
-					}
-					else {
-						this.metrics.record(evaluatorId, r, latency);
-					}
-				}
-			}
-
-			// Store results in response context
-			response.context().put(EVALUATION_RESULTS_KEY, results);
-
-			// Invoke callback
-			if (this.callback != null) {
-				EvaluationEvent event = new EvaluationEvent(sessionId, traceId, results, Instant.now(), latency);
-				this.callback.accept(event);
-			}
-
-			logger.debug("Evaluation completed: {} results for session {}", results.size(), sessionId);
-
+			this.publish(response, sessionId, traceId, results, Duration.between(start, Instant.now()));
 		}
 		catch (Exception ex) {
-			logger.error("Evaluation failed for session {}: {}", sessionId, ex.getMessage());
-			if (this.metrics != null) {
-				for (String evaluatorId : this.evaluatorIds) {
-					this.metrics.recordError(evaluatorId, ex.getClass().getSimpleName());
+			this.recordFailure(sessionId, ex);
+		}
+	}
+
+	private CompletableFuture<Void> evaluateAsync(ChatClientResponse response, String sessionId, String traceId,
+			List<Map<String, Object>> spans) {
+		Instant start = Instant.now();
+		return this.client.evaluateAllAsync(this.evaluatorIds, spans, this.executor)
+			.thenAccept((results) -> this.publish(response, sessionId, traceId, results,
+					Duration.between(start, Instant.now())));
+	}
+
+	private List<Map<String, Object>> buildSpans(ChatClientRequest request, ChatClientResponse response, String traceId,
+			String sessionId) {
+		String userPrompt = this.extractUserPrompt(request);
+		String assistantResponse = this.extractAssistantResponse(response);
+
+		if (userPrompt == null || assistantResponse == null) {
+			logger.debug("Skipping evaluation: missing prompt or response");
+			return null;
+		}
+
+		// Build OTel-compatible spans and events
+		return SpanEventBuilder.agentInvocation(traceId, sessionId)
+			.promptEvent(userPrompt)
+			.completionEvent(assistantResponse)
+			.modelId(this.extractModelId(response))
+			.finishReason(this.extractFinishReason(response))
+			.tokenUsage(this.extractInputTokens(response), this.extractOutputTokens(response))
+			.history((this.includeHistory) ? this.extractHistory(request) : List.of())
+			.buildSessionSpans();
+	}
+
+	private void publish(ChatClientResponse response, String sessionId, String traceId, List<EvaluationResult> results,
+			Duration latency) {
+		// Record metrics
+		if (this.metrics != null) {
+			for (EvaluationResult r : results) {
+				String evaluatorId = (r.evaluatorId() != null) ? r.evaluatorId() : "unknown";
+				if (r.isError()) {
+					this.metrics.recordError(evaluatorId, r.errorCode());
 				}
+				else {
+					this.metrics.record(evaluatorId, r, latency);
+				}
+			}
+		}
+
+		// Store results in response context
+		response.context().put(EVALUATION_RESULTS_KEY, results);
+
+		// Invoke callback
+		if (this.callback != null) {
+			EvaluationEvent event = new EvaluationEvent(sessionId, traceId, results, Instant.now(), latency);
+			this.callback.accept(event);
+		}
+
+		logger.debug("Evaluation completed: {} results for session {}", results.size(), sessionId);
+	}
+
+	private static Throwable unwrap(Throwable ex) {
+		return (ex instanceof CompletionException && ex.getCause() != null) ? ex.getCause() : ex;
+	}
+
+	private void recordFailure(String sessionId, Throwable ex) {
+		logger.error("Evaluation failed for session {}: {}", sessionId, ex.getMessage());
+		if (this.metrics != null) {
+			for (String evaluatorId : this.evaluatorIds) {
+				this.metrics.recordError(evaluatorId, ex.getClass().getSimpleName());
 			}
 		}
 	}

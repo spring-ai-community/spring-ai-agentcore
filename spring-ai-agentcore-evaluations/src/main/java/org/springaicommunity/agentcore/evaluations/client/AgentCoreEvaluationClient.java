@@ -106,24 +106,40 @@ public class AgentCoreEvaluationClient {
 	 */
 	public List<EvaluationResult> evaluateAll(List<String> evaluatorIds, List<Map<String, Object>> sessionSpans,
 			Executor executor) {
+		return this.evaluateAllAsync(evaluatorIds, sessionSpans, executor).join();
+	}
+
+	/**
+	 * Non-blocking variant of {@link #evaluateAll}: submits one task per evaluator to
+	 * {@code executor} and returns a future that completes when all of them are done. No
+	 * thread waits for the evaluator calls, so this is safe to use from tasks that run on
+	 * the same {@code executor}; calling the blocking {@link #evaluateAll} from such a
+	 * task can deadlock a bounded pool.
+	 * @param evaluatorIds list of evaluator IDs to run
+	 * @param sessionSpans the spans in OTel-compatible format
+	 * @param executor executor used to run evaluator calls
+	 * @return future of the results from all evaluators, in {@code evaluatorIds} order
+	 */
+	public CompletableFuture<List<EvaluationResult>> evaluateAllAsync(List<String> evaluatorIds,
+			List<Map<String, Object>> sessionSpans, Executor executor) {
 		if (evaluatorIds.isEmpty()) {
-			return List.of();
+			return CompletableFuture.completedFuture(List.of());
 		}
 		List<CompletableFuture<List<EvaluationResult>>> futures = new ArrayList<>(evaluatorIds.size());
 		for (String evaluatorId : evaluatorIds) {
 			futures.add(CompletableFuture.supplyAsync(() -> this.evaluateWithErrorCapture(evaluatorId, sessionSpans),
 					executor));
 		}
-		List<EvaluationResult> allResults = new ArrayList<>();
-		for (CompletableFuture<List<EvaluationResult>> future : futures) {
-			// .join() preserves evaluator order (we wait on futures in submission order).
-			// Per-task exceptions are already captured inside evaluateWithErrorCapture,
-			// so
-			// .join() should not throw unless the executor itself rejects/cancels the
-			// task.
-			allResults.addAll(future.join());
-		}
-		return allResults;
+		// Per-task exceptions are captured inside evaluateWithErrorCapture, so the
+		// futures fail only if the executor rejects a task. Results follow submission
+		// order, not completion order.
+		return CompletableFuture.allOf(futures.toArray(new CompletableFuture<?>[0])).thenApply((ignored) -> {
+			List<EvaluationResult> allResults = new ArrayList<>();
+			for (CompletableFuture<List<EvaluationResult>> future : futures) {
+				allResults.addAll(future.join());
+			}
+			return allResults;
+		});
 	}
 
 	/**

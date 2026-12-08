@@ -20,6 +20,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -40,6 +43,10 @@ import org.springaicommunity.agentcore.evaluations.client.EvaluationResult;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
+import software.amazon.awssdk.services.bedrockagentcore.BedrockAgentCoreClient;
+import software.amazon.awssdk.services.bedrockagentcore.model.EvaluateRequest;
+import software.amazon.awssdk.services.bedrockagentcore.model.EvaluateResponse;
+import software.amazon.awssdk.services.bedrockagentcore.model.EvaluationResultContent;
 
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
@@ -228,7 +235,8 @@ class AgentCoreEvaluationAdvisorTests {
 		AgentCoreEvaluationMetrics metrics = new AgentCoreEvaluationMetrics(registry);
 		EvaluationResult result = new EvaluationResult("Builtin.Helpfulness", 0.83, "Very Helpful", "ok", 100, 20,
 				null);
-		given(this.client.evaluateAll(anyList(), anyList(), any())).willReturn(List.of(result));
+		given(this.client.evaluateAllAsync(anyList(), anyList(), any()))
+			.willReturn(CompletableFuture.completedFuture(List.of(result)));
 
 		AgentCoreEvaluationAdvisor advisor = AgentCoreEvaluationAdvisor.builder(this.client)
 			.async(true)
@@ -249,6 +257,38 @@ class AgentCoreEvaluationAdvisorTests {
 			assertThat(counter).isNotNull();
 			assertThat(counter.count()).isEqualTo(1.0);
 		});
+	}
+
+	@Test
+	void asyncModeShouldNotDeadlockWhenEvaluatorsShareTheAdvisorPool() {
+		// A single-thread pool: an evaluation that blocked its pool thread waiting for
+		// the evaluator task queued to the same pool would never complete.
+		ExecutorService executor = Executors.newSingleThreadExecutor();
+		try {
+			BedrockAgentCoreClient sdk = mock(BedrockAgentCoreClient.class);
+			given(sdk.evaluate(any(EvaluateRequest.class))).willReturn(EvaluateResponse.builder()
+				.evaluationResults(
+						EvaluationResultContent.builder().evaluatorId("Builtin.Helpfulness").value(0.9).build())
+				.build());
+			AtomicReference<EvaluationEvent> captured = new AtomicReference<>();
+			AgentCoreEvaluationAdvisor advisor = AgentCoreEvaluationAdvisor.builder(new AgentCoreEvaluationClient(sdk))
+				.async(true)
+				.executor(executor)
+				.callback(captured::set)
+				.build();
+			CallAdvisorChain chain = mock(CallAdvisorChain.class);
+			given(chain.nextCall(any())).willReturn(response("Paris."));
+
+			advisor.adviseCall(request("What is the capital of France?"), chain);
+
+			Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+				assertThat(captured.get()).isNotNull();
+				assertThat(captured.get().results()).hasSize(1);
+			});
+		}
+		finally {
+			executor.shutdownNow();
+		}
 	}
 
 	private static final EvaluationResult VALID_RESULT = new EvaluationResult("Builtin.Helpfulness", 0.9, "Good", null,
