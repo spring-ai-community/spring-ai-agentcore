@@ -73,6 +73,7 @@ public String chat(String userMessage) {
 | `spring.ai.agentcore.evaluations.sample-rate` | Sampling rate (0.0-1.0) | `1.0` |
 | `spring.ai.agentcore.evaluations.metrics-enabled` | Enable Micrometer metrics | `true` |
 | `spring.ai.agentcore.evaluations.include-history` | Include prior messages of the prompt (system, earlier turns, tool responses) in the evaluated span; the payload grows with conversation length | `false` |
+| `spring.ai.agentcore.evaluations.pass-threshold` | Score at or above which a result counts as passing in `EvaluationEvent.allPassing()` | `0.5` |
 | `spring.ai.agentcore.evaluations.executor-pool-size` | Threads in the pool that runs asynchronous evaluations and the per-evaluator calls | `10` |
 
 ## Built-in Evaluators
@@ -103,6 +104,27 @@ for (EvaluationResult result : results) {
     System.out.println("Explanation: " + result.explanation());
 }
 ```
+
+## Ground Truth
+
+To evaluate against a golden dataset, pass the expected outcome as `ReferenceInputs`. Evaluators such as `Builtin.Correctness` compare the answer with `expectedResponse`, `Builtin.GoalSuccessRate` checks the `assertions`, and the trajectory evaluators (`Builtin.TrajectoryExactOrderMatch`, `Builtin.TrajectoryInOrderMatch`, `Builtin.TrajectoryAnyOrderMatch`) compare the tool calls with `expectedToolNames`.
+
+```java
+ReferenceInputs reference = new ReferenceInputs(
+    "The capital of France is Paris.",          // expected response of this turn
+    List.of("The agent answers with a city name"), // assertions for the session
+    List.of());                                 // expected tool names
+
+ChatClientResponse response = chatClient.prompt()
+    .user("What is the capital of France?")
+    .advisors(a -> a.param(AgentCoreEvaluationAdvisor.REFERENCE_INPUTS_KEY, reference))
+    .call()
+    .chatClientResponse();
+```
+
+The ground truth is matched to the evaluated turn through the session and trace ids of its spans, so no ids need to be set. With the client, use `evaluate(evaluatorId, spans, reference)` or `evaluateAll(evaluatorIds, spans, reference, executor)`. A field an evaluator does not use is listed in `EvaluationResult.ignoredReferenceInputFields()`.
+
+Each `EvaluationResult` also carries `evaluatorArn`, `evaluatorName`, `evaluationDimensionName` (for evaluators that score several dimensions) and the `sessionId`, `traceId` and `spanId` the result applies to.
 
 ## Custom Callbacks
 

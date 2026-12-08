@@ -42,6 +42,8 @@
         </module>
         <module name="ParameterNumber">
             <property name="max" value="7"/>
+            <!-- Methods only: compatibility constructors of records with many components need more -->
+            <property name="tokens" value="METHOD_DEF"/>
         </module>
 
         <!-- Bug catchers -->

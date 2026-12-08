@@ -18,6 +18,8 @@ package org.springaicommunity.agentcore.evaluations;
 
 import java.util.List;
 
+import org.springaicommunity.agentcore.evaluations.client.EvaluationResult;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -46,11 +48,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * {@code null} means "not set" and we apply the intended default; a primitive {@code int}
  * would silently default to {@code 0} (an illegal pool size). Sized for blocking Bedrock
  * I/O rather than CPU work.
+ * @param passThreshold score at or above which a result counts as passing in
+ * {@code EvaluationEvent.allPassing()} (0.0-1.0, default: 0.5). Boxed so that
+ * {@code null} means "not set".
  * @author Andrei Shakirin
  */
 @ConfigurationProperties(AgentCoreEvaluationProperties.CONFIG_PREFIX)
 public record AgentCoreEvaluationProperties(boolean enabled, String region, List<String> evaluatorIds, Boolean async,
-		Boolean metricsEnabled, Double sampleRate, Boolean includeHistory, Integer executorPoolSize) {
+		Boolean metricsEnabled, Double sampleRate, Boolean includeHistory, Integer executorPoolSize,
+		Double passThreshold) {
 
 	/**
 	 * configuration prefix for evaluation properties.
@@ -85,6 +91,9 @@ public record AgentCoreEvaluationProperties(boolean enabled, String region, List
 		}
 		if (executorPoolSize == null || executorPoolSize < 1) {
 			executorPoolSize = DEFAULT_EXECUTOR_POOL_SIZE;
+		}
+		if (passThreshold == null || passThreshold < 0.0 || passThreshold > 1.0) {
+			passThreshold = EvaluationResult.DEFAULT_PASS_THRESHOLD;
 		}
 	}
 

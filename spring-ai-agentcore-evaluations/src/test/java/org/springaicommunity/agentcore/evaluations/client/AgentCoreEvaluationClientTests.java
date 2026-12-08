@@ -29,11 +29,15 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import software.amazon.awssdk.core.document.Document;
 import software.amazon.awssdk.services.bedrockagentcore.BedrockAgentCoreClient;
+import software.amazon.awssdk.services.bedrockagentcore.model.Context;
 import software.amazon.awssdk.services.bedrockagentcore.model.EvaluateRequest;
 import software.amazon.awssdk.services.bedrockagentcore.model.EvaluateResponse;
+import software.amazon.awssdk.services.bedrockagentcore.model.EvaluationContent;
+import software.amazon.awssdk.services.bedrockagentcore.model.EvaluationReferenceInput;
 import software.amazon.awssdk.services.bedrockagentcore.model.EvaluationResultContent;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -170,6 +174,71 @@ class AgentCoreEvaluationClientTests {
 		finally {
 			executor.shutdown();
 		}
+	}
+
+	@Test
+	void sendsGroundTruthWithSessionAndTraceContextFromSpans() {
+		BedrockAgentCoreClient sdk = mock(BedrockAgentCoreClient.class);
+		given(sdk.evaluate(any(EvaluateRequest.class))).willReturn(EvaluateResponse.builder().build());
+		List<Map<String, Object>> spans = SpanEventBuilder.agentInvocation("trace-1", "session-1")
+			.promptEvent("What is the capital of France?")
+			.completionEvent("Paris.")
+			.buildSessionSpans();
+		ReferenceInputs reference = new ReferenceInputs("Paris", List.of("The agent names the capital"),
+				List.of("search"));
+
+		new AgentCoreEvaluationClient(sdk).evaluate("Builtin.Correctness", spans, reference);
+
+		ArgumentCaptor<EvaluateRequest> captor = ArgumentCaptor.forClass(EvaluateRequest.class);
+		then(sdk).should().evaluate(captor.capture());
+		List<EvaluationReferenceInput> inputs = captor.getValue().evaluationReferenceInputs();
+		assertThat(inputs).hasSize(2);
+		EvaluationReferenceInput session = inputs.get(0);
+		assertThat(session.context().spanContext().sessionId()).isEqualTo("session-1");
+		assertThat(session.context().spanContext().traceId()).isNull();
+		assertThat(session.assertions()).extracting(EvaluationContent::text)
+			.containsExactly("The agent names the capital");
+		assertThat(session.expectedTrajectory().toolNames()).containsExactly("search");
+		EvaluationReferenceInput trace = inputs.get(1);
+		assertThat(trace.context().spanContext().sessionId()).isEqualTo("session-1");
+		assertThat(trace.context().spanContext().traceId()).isEqualTo("trace-1");
+		assertThat(trace.expectedResponse().text()).isEqualTo("Paris");
+	}
+
+	@Test
+	void rejectsGroundTruthForSpansWithoutSessionId() {
+		BedrockAgentCoreClient sdk = mock(BedrockAgentCoreClient.class);
+
+		assertThatIllegalArgumentException().isThrownBy(() -> new AgentCoreEvaluationClient(sdk)
+			.evaluate("Builtin.Correctness", List.of(Map.of("traceId", "t1")), ReferenceInputs.expectedResponse("x")));
+	}
+
+	@Test
+	void mapsEvaluatorContextAndIgnoredReferenceFields() {
+		BedrockAgentCoreClient sdk = mock(BedrockAgentCoreClient.class);
+		EvaluationResultContent content = EvaluationResultContent.builder()
+			.evaluatorId("Builtin.Helpfulness")
+			.evaluatorArn("arn:aws:bedrock-agentcore:::evaluator/Builtin.Helpfulness")
+			.evaluatorName("Builtin.Helpfulness")
+			.evaluationDimensionName("helpfulness")
+			.context(Context.fromSpanContext((c) -> c.sessionId("session-1").traceId("trace-1")))
+			.ignoredReferenceInputFields("expectedResponse")
+			.value(0.83)
+			.build();
+		given(sdk.evaluate(any(EvaluateRequest.class)))
+			.willReturn(EvaluateResponse.builder().evaluationResults(content).build());
+
+		EvaluationResult result = new AgentCoreEvaluationClient(sdk)
+			.evaluate("Builtin.Helpfulness", List.of(Map.of("k", "v")))
+			.get(0);
+
+		assertThat(result.evaluatorArn()).isEqualTo("arn:aws:bedrock-agentcore:::evaluator/Builtin.Helpfulness");
+		assertThat(result.evaluatorName()).isEqualTo("Builtin.Helpfulness");
+		assertThat(result.evaluationDimensionName()).isEqualTo("helpfulness");
+		assertThat(result.sessionId()).isEqualTo("session-1");
+		assertThat(result.traceId()).isEqualTo("trace-1");
+		assertThat(result.spanId()).isNull();
+		assertThat(result.ignoredReferenceInputFields()).containsExactly("expectedResponse");
 	}
 
 }

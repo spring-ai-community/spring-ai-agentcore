@@ -17,6 +17,7 @@
 package org.springaicommunity.agentcore.evaluations;
 
 import org.junit.jupiter.api.Test;
+import org.springaicommunity.agentcore.evaluations.client.EvaluationResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -25,7 +26,7 @@ class AgentCoreEvaluationPropertiesTests {
 	@Test
 	void unsetDefaultsMatchDocumentedValues() {
 		AgentCoreEvaluationProperties props = new AgentCoreEvaluationProperties(true, null, null, null, null, null,
-				null, null);
+				null, null, null);
 
 		assertThat(props.evaluatorIds()).isEqualTo(AgentCoreEvaluationProperties.DEFAULT_EVALUATOR_IDS);
 		assertThat(props.async()).isTrue();
@@ -33,12 +34,13 @@ class AgentCoreEvaluationPropertiesTests {
 		assertThat(props.sampleRate()).isEqualTo(1.0);
 		assertThat(props.includeHistory()).isFalse();
 		assertThat(props.executorPoolSize()).isEqualTo(AgentCoreEvaluationProperties.DEFAULT_EXECUTOR_POOL_SIZE);
+		assertThat(props.passThreshold()).isEqualTo(EvaluationResult.DEFAULT_PASS_THRESHOLD);
 	}
 
 	@Test
 	void explicitValuesAreHonoured() {
 		AgentCoreEvaluationProperties props = new AgentCoreEvaluationProperties(true, "us-west-2", null, false, false,
-				0.25, true, 4);
+				0.25, true, 4, 0.7);
 
 		assertThat(props.async()).isFalse();
 		assertThat(props.metricsEnabled()).isFalse();
@@ -46,22 +48,24 @@ class AgentCoreEvaluationPropertiesTests {
 		assertThat(props.region()).isEqualTo("us-west-2");
 		assertThat(props.includeHistory()).isTrue();
 		assertThat(props.executorPoolSize()).isEqualTo(4);
+		assertThat(props.passThreshold()).isEqualTo(0.7);
 	}
 
 	@Test
 	void outOfRangeSampleRateFallsBackToOne() {
-		assertThat(new AgentCoreEvaluationProperties(true, null, null, null, null, -0.5, null, null).sampleRate())
+		assertThat(new AgentCoreEvaluationProperties(true, null, null, null, null, -0.5, null, null, null).sampleRate())
 			.isEqualTo(1.0);
-		assertThat(new AgentCoreEvaluationProperties(true, null, null, null, null, 1.5, null, null).sampleRate())
+		assertThat(new AgentCoreEvaluationProperties(true, null, null, null, null, 1.5, null, null, null).sampleRate())
 			.isEqualTo(1.0);
 	}
 
 	@Test
 	void nonPositiveExecutorPoolSizeFallsBackToDefault() {
-		assertThat(new AgentCoreEvaluationProperties(true, null, null, null, null, null, null, 0).executorPoolSize())
+		assertThat(
+				new AgentCoreEvaluationProperties(true, null, null, null, null, null, null, 0, null).executorPoolSize())
 			.isEqualTo(AgentCoreEvaluationProperties.DEFAULT_EXECUTOR_POOL_SIZE);
-		assertThat(new AgentCoreEvaluationProperties(true, null, null, null, null, null, null, -1).executorPoolSize())
-			.isEqualTo(AgentCoreEvaluationProperties.DEFAULT_EXECUTOR_POOL_SIZE);
+		assertThat(new AgentCoreEvaluationProperties(true, null, null, null, null, null, null, -1, null)
+			.executorPoolSize()).isEqualTo(AgentCoreEvaluationProperties.DEFAULT_EXECUTOR_POOL_SIZE);
 	}
 
 }

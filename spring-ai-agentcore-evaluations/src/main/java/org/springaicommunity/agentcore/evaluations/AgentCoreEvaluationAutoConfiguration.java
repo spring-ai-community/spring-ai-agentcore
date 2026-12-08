@@ -117,6 +117,7 @@ public class AgentCoreEvaluationAutoConfiguration {
 			.async(properties.async())
 			.sampleRate(properties.sampleRate())
 			.includeHistory(properties.includeHistory())
+			.passThreshold(properties.passThreshold())
 			.executor(executor);
 
 		metrics.ifPresent(builder::metrics);

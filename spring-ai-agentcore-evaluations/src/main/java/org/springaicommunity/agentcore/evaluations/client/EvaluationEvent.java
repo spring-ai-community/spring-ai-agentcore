@@ -28,16 +28,28 @@ import java.util.List;
  * @param results list of evaluation results from all evaluators
  * @param timestamp when the evaluation completed
  * @param latency how long the evaluation took
+ * @param passThreshold score at or above which a result counts as passing in
+ * {@link #allPassing()}
  * @author Maximilian Schellhorn
  */
 public record EvaluationEvent(String sessionId, String traceId, List<EvaluationResult> results, Instant timestamp,
-		Duration latency) {
+		Duration latency, double passThreshold) {
 
 	/**
-	 * Returns true if all evaluations passed (score >= 0.5).
+	 * Creates an event with the default pass threshold
+	 * ({@value EvaluationResult#DEFAULT_PASS_THRESHOLD}).
+	 */
+	public EvaluationEvent(String sessionId, String traceId, List<EvaluationResult> results, Instant timestamp,
+			Duration latency) {
+		this(sessionId, traceId, results, timestamp, latency, EvaluationResult.DEFAULT_PASS_THRESHOLD);
+	}
+
+	/**
+	 * Returns true if all evaluations passed, i.e. scored at or above
+	 * {@link #passThreshold()}.
 	 */
 	public boolean allPassing() {
-		return this.results != null && this.results.stream().allMatch(EvaluationResult::isPassing);
+		return this.results != null && this.results.stream().allMatch((r) -> r.isPassing(this.passThreshold));
 	}
 
 	/**
