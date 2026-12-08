@@ -520,10 +520,14 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 		/**
 		 * Score at or above which a result counts as passing in
 		 * {@link EvaluationEvent#allPassing()}.
-		 * @param passThreshold the minimum passing score
+		 * @param passThreshold the minimum passing score, between 0.0 and 1.0
 		 * @return this builder
+		 * @throws IllegalArgumentException if the threshold is outside 0.0-1.0 or NaN
 		 */
 		public Builder passThreshold(double passThreshold) {
+			if (!(passThreshold >= 0.0 && passThreshold <= 1.0)) {
+				throw new IllegalArgumentException("passThreshold must be between 0.0 and 1.0, was " + passThreshold);
+			}
 			this.passThreshold = passThreshold;
 			return this;
 		}

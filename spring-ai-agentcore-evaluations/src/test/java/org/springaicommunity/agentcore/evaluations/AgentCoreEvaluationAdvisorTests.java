@@ -61,6 +61,7 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -361,6 +362,14 @@ class AgentCoreEvaluationAdvisorTests {
 		advisor.adviseCall(request, chain);
 
 		then(this.client).should().evaluateAll(anyList(), anyList(), eq(reference), any());
+	}
+
+	@Test
+	void shouldRejectInvalidPassThreshold() {
+		AgentCoreEvaluationAdvisor.Builder builder = AgentCoreEvaluationAdvisor.builder(this.client);
+
+		assertThatIllegalArgumentException().isThrownBy(() -> builder.passThreshold(Double.NaN));
+		assertThatIllegalArgumentException().isThrownBy(() -> builder.passThreshold(70));
 	}
 
 	private static ChatClientRequest request(String userText) {

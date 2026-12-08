@@ -68,4 +68,13 @@ class AgentCoreEvaluationPropertiesTests {
 			.executorPoolSize()).isEqualTo(AgentCoreEvaluationProperties.DEFAULT_EXECUTOR_POOL_SIZE);
 	}
 
+	@Test
+	void invalidPassThresholdFallsBackToDefault() {
+		assertThat(new AgentCoreEvaluationProperties(true, null, null, null, null, null, null, null, Double.NaN)
+			.passThreshold()).isEqualTo(EvaluationResult.DEFAULT_PASS_THRESHOLD);
+		assertThat(
+				new AgentCoreEvaluationProperties(true, null, null, null, null, null, null, null, 1.5).passThreshold())
+			.isEqualTo(EvaluationResult.DEFAULT_PASS_THRESHOLD);
+	}
+
 }

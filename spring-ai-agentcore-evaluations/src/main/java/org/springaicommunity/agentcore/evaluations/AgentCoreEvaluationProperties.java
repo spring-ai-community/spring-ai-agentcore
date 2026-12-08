@@ -92,7 +92,8 @@ public record AgentCoreEvaluationProperties(boolean enabled, String region, List
 		if (executorPoolSize == null || executorPoolSize < 1) {
 			executorPoolSize = DEFAULT_EXECUTOR_POOL_SIZE;
 		}
-		if (passThreshold == null || passThreshold < 0.0 || passThreshold > 1.0) {
+		// written so that NaN also falls back to the default
+		if (passThreshold == null || !(passThreshold >= 0.0 && passThreshold <= 1.0)) {
 			passThreshold = EvaluationResult.DEFAULT_PASS_THRESHOLD;
 		}
 	}
