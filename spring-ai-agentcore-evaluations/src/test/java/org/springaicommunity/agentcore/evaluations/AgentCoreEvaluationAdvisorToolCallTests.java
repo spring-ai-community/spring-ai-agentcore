@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springaicommunity.agentcore.evaluations.client.AgentCoreEvaluationClient;
+import reactor.core.publisher.Flux;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -96,6 +97,56 @@ class AgentCoreEvaluationAdvisorToolCallTests {
 		then(client).shouldHaveNoInteractions();
 	}
 
+	@Test
+	@SuppressWarnings("unchecked")
+	void streamingEvaluatesTheFinalAnswerOnceWithTheTurnsToolCalls() {
+		AgentCoreEvaluationClient client = mock(AgentCoreEvaluationClient.class);
+		given(client.evaluateAll(anyList(), anyList(), any(), any())).willReturn(List.of());
+		AgentCoreEvaluationAdvisor advisor = AgentCoreEvaluationAdvisor.builder(client).async(false).build();
+		ChatClient chatClient = ChatClient.builder(new ToolThenAnswerModel()).defaultAdvisors(advisor).build();
+
+		String answer = String.join("",
+				chatClient.prompt()
+					.user("What is the weather in Paris?")
+					.toolCallbacks(weatherTool(false))
+					.stream()
+					.content()
+					.collectList()
+					.block());
+
+		assertThat(answer).isEqualTo("It is sunny in Paris.");
+		ArgumentCaptor<List<Map<String, Object>>> spans = ArgumentCaptor.forClass(List.class);
+		then(client).should().evaluateAll(anyList(), spans.capture(), any(), any());
+		assertThat(spans.getValue()).extracting((span) -> span.get("name")).contains("execute_tool get_weather");
+	}
+
+	@Test
+	void streamingDoesNotEvaluateATurnThatEndsWithAReturnDirectTool() {
+		AgentCoreEvaluationClient client = mock(AgentCoreEvaluationClient.class);
+		AgentCoreEvaluationAdvisor advisor = AgentCoreEvaluationAdvisor.builder(client).async(false).build();
+		ChatClient chatClient = ChatClient.builder(new ToolThenAnswerModel()).defaultAdvisors(advisor).build();
+
+		String answer = String.join("",
+				chatClient.prompt()
+					.user("What is the weather in Paris?")
+					.toolCallbacks(weatherTool(true))
+					.stream()
+					.content()
+					.collectList()
+					.block());
+
+		assertThat(answer).contains("sunny");
+		then(client).shouldHaveNoInteractions();
+	}
+
+	private static FunctionToolCallback<WeatherRequest, String> weatherTool(boolean returnDirect) {
+		return FunctionToolCallback.builder("get_weather", (WeatherRequest request) -> "sunny")
+			.description("Current weather of a city")
+			.inputType(WeatherRequest.class)
+			.toolMetadata(ToolMetadata.builder().returnDirect(returnDirect).build())
+			.build();
+	}
+
 	record WeatherRequest(String city) {
 	}
 
@@ -117,6 +168,11 @@ class AgentCoreEvaluationAdvisorToolCallTests {
 				return new ChatResponse(List.of(new Generation(toolCall)));
 			}
 			return new ChatResponse(List.of(new Generation(new AssistantMessage("It is sunny in Paris."))));
+		}
+
+		@Override
+		public Flux<ChatResponse> stream(Prompt prompt) {
+			return Flux.just(this.call(prompt));
 		}
 
 		@Override
