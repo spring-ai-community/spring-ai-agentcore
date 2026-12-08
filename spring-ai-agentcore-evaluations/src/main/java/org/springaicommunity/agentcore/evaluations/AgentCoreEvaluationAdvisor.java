@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -202,33 +203,41 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 		String sessionId = this.extractSessionId(request);
 		String traceId = UUID.randomUUID().toString().replace("-", "").substring(0, 32);
 
+		if (this.async) {
+			// The pool thread builds the spans, submits one task per
+			// evaluator and returns without waiting for them. A pool thread
+			// that waits for tasks queued to its own pool deadlocks the pool
+			// once every thread does it.
+			CompletableFuture.supplyAsync(() -> this.buildSpans(request, response, traceId, sessionId), this.executor)
+				.thenCompose((spans) -> (spans != null) ? this.evaluateAsync(response, sessionId, traceId, spans)
+						: CompletableFuture.completedFuture(null))
+				.exceptionally((ex) -> {
+					this.recordFailure(sessionId, unwrap(ex));
+					return null;
+				});
+			return;
+		}
 		try {
 			List<Map<String, Object>> spans = this.buildSpans(request, response, traceId, sessionId);
 			if (spans == null) {
 				return;
 			}
 			Instant start = Instant.now();
-			// Run all configured evaluators in parallel on the advisor's executor. In
-			// async
-			// mode no thread waits for them: blocking a pool thread on evaluator tasks
-			// queued to the same pool deadlocks once every thread does it.
-			if (this.async) {
-				this.client.evaluateAllAsync(this.evaluatorIds, spans, this.executor)
-					.thenAccept((results) -> this.publish(response, sessionId, traceId, results,
-							Duration.between(start, Instant.now())))
-					.exceptionally((ex) -> {
-						this.recordFailure(sessionId, unwrap(ex));
-						return null;
-					});
-			}
-			else {
-				List<EvaluationResult> results = this.client.evaluateAll(this.evaluatorIds, spans, this.executor);
-				this.publish(response, sessionId, traceId, results, Duration.between(start, Instant.now()));
-			}
+			// Run all configured evaluators in parallel on the advisor's executor
+			List<EvaluationResult> results = this.client.evaluateAll(this.evaluatorIds, spans, this.executor);
+			this.publish(response, sessionId, traceId, results, Duration.between(start, Instant.now()));
 		}
 		catch (Exception ex) {
 			this.recordFailure(sessionId, ex);
 		}
+	}
+
+	private CompletableFuture<Void> evaluateAsync(ChatClientResponse response, String sessionId, String traceId,
+			List<Map<String, Object>> spans) {
+		Instant start = Instant.now();
+		return this.client.evaluateAllAsync(this.evaluatorIds, spans, this.executor)
+			.thenAccept((results) -> this.publish(response, sessionId, traceId, results,
+					Duration.between(start, Instant.now())));
 	}
 
 	private List<Map<String, Object>> buildSpans(ChatClientRequest request, ChatClientResponse response, String traceId,
