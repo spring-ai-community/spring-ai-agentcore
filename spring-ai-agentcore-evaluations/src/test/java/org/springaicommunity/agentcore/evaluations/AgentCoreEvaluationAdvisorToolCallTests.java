@@ -33,6 +33,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.function.FunctionToolCallback;
+import org.springframework.ai.tool.metadata.ToolMetadata;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -71,6 +72,28 @@ class AgentCoreEvaluationAdvisorToolCallTests {
 		then(client).should().evaluateAll(anyList(), spans.capture(), any(), any());
 		assertThat(spans.getValue()).extracting((span) -> span.get("name")).contains("execute_tool get_weather");
 		assertThat(spans.getValue().toString()).contains("Paris").contains("sunny");
+	}
+
+	@Test
+	void doesNotEvaluateATurnThatEndsWithAReturnDirectTool() {
+		// Documented limitation: the tool result is returned without a final model call,
+		// so the advisor inside the tool loop only sees the tool-call round.
+		AgentCoreEvaluationClient client = mock(AgentCoreEvaluationClient.class);
+		AgentCoreEvaluationAdvisor advisor = AgentCoreEvaluationAdvisor.builder(client).async(false).build();
+		ChatClient chatClient = ChatClient.builder(new ToolThenAnswerModel()).defaultAdvisors(advisor).build();
+
+		String answer = chatClient.prompt()
+			.user("What is the weather in Paris?")
+			.toolCallbacks(FunctionToolCallback.builder("get_weather", (WeatherRequest request) -> "sunny")
+				.description("Current weather of a city")
+				.inputType(WeatherRequest.class)
+				.toolMetadata(ToolMetadata.builder().returnDirect(true).build())
+				.build())
+			.call()
+			.content();
+
+		assertThat(answer).contains("sunny");
+		then(client).shouldHaveNoInteractions();
 	}
 
 	record WeatherRequest(String city) {

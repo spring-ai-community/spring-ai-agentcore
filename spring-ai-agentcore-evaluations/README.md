@@ -130,6 +130,8 @@ The advisor includes the tool calls of a turn in the evaluated spans, so the too
 
 This needs the advisor to run after (inside) the `ToolCallingAdvisor`, which is the case with the default order (`1000` vs. `ToolCallingAdvisor.DEFAULT_ORDER`). An advisor order at or below `ToolCallingAdvisor.DEFAULT_ORDER` places it outside the tool loop, where the tool calls are not visible.
 
+A turn that ends with a `returnDirect` tool is not evaluated: its result goes back to the caller without a final model call, so the advisor only sees the round in which the model asked for the tool.
+
 With the client, add tool calls to the spans with `SpanEventBuilder.toolCall(id, name, arguments, result)`.
 
 Each `EvaluationResult` also carries `evaluatorArn`, `evaluatorName`, `evaluationDimensionName` (for evaluators that score several dimensions) and the `sessionId`, `traceId` and `spanId` the result applies to.
