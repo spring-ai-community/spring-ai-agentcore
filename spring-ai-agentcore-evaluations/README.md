@@ -124,7 +124,15 @@ ChatClientResponse response = chatClient.prompt()
 
 The ground truth is matched to the evaluated turn through the session and trace ids of its spans, so no ids need to be set. With the client, use `evaluate(evaluatorId, spans, reference)` or `evaluateAll(evaluatorIds, spans, reference, executor)`. A field an evaluator does not use is listed in `EvaluationResult.ignoredReferenceInputFields()`.
 
-> **Limitation:** the advisor's spans contain only the prompt and the response, not the tool calls of the turn ([#307](https://github.com/spring-ai-community/spring-ai-agentcore/issues/307)). `expectedToolNames` and the trajectory evaluators therefore work only with the client and spans that include the tool calls; through the advisor they have nothing to compare.
+## Tool Calls
+
+The advisor includes the tool calls of a turn in the evaluated spans, so the tool-level evaluators (`Builtin.ToolSelectionAccuracy`, `Builtin.ToolParameterAccuracy`) and the trajectory evaluators can score them. It runs inside the `ChatClient` tool loop and evaluates each turn once, on the final answer; the rounds in which the model asks for tool calls are not evaluated on their own.
+
+This needs the advisor to run after (inside) the `ToolCallingAdvisor`, which is the case with the default order (`1000` vs. `ToolCallingAdvisor.DEFAULT_ORDER`). An advisor order at or below `ToolCallingAdvisor.DEFAULT_ORDER` places it outside the tool loop, where the tool calls are not visible.
+
+A turn that ends with a `returnDirect` tool is not evaluated: its result goes back to the caller without a final model call, so the advisor only sees the round in which the model asked for the tool.
+
+With the client, add tool calls to the spans with `SpanEventBuilder.toolCall(id, name, arguments, result)`.
 
 Each `EvaluationResult` also carries `evaluatorArn`, `evaluatorName`, `evaluationDimensionName` (for evaluators that score several dimensions) and the `sessionId`, `traceId` and `spanId` the result applies to.
 
