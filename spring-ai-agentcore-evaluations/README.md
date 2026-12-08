@@ -18,7 +18,7 @@ This module provides integration with Amazon Bedrock AgentCore Evaluate API for 
 
 ```xml
 <dependency>
-    <groupId>org.springaicommunity.agentcore</groupId>
+    <groupId>org.springaicommunity</groupId>
     <artifactId>spring-ai-agentcore-evaluations</artifactId>
     <version>${spring-ai-agentcore.version}</version>
 </dependency>
@@ -67,11 +67,13 @@ public String chat(String userMessage) {
 | Property | Description | Default |
 |----------|-------------|---------|
 | `spring.ai.agentcore.evaluations.enabled` | Enable/disable evaluations | `false` |
-| `spring.ai.agentcore.evaluations.region` | AWS region for AgentCore | `us-east-1` |
+| `spring.ai.agentcore.evaluations.region` | AWS region for AgentCore | SDK default region chain |
 | `spring.ai.agentcore.evaluations.evaluator-ids` | List of evaluator IDs | `[Builtin.Helpfulness]` |
 | `spring.ai.agentcore.evaluations.async` | Run evaluations asynchronously | `true` |
 | `spring.ai.agentcore.evaluations.sample-rate` | Sampling rate (0.0-1.0) | `1.0` |
 | `spring.ai.agentcore.evaluations.metrics-enabled` | Enable Micrometer metrics | `true` |
+| `spring.ai.agentcore.evaluations.include-history` | Include prior messages of the prompt (system, earlier turns, tool responses) in the evaluated span; the payload grows with conversation length | `false` |
+| `spring.ai.agentcore.evaluations.executor-pool-size` | Threads in the pool that runs asynchronous evaluations and the per-evaluator calls | `10` |
 
 ## Built-in Evaluators
 
@@ -84,7 +86,7 @@ AgentCore provides several built-in evaluators:
 
 ## Accessing Evaluation Results
 
-Results are stored in the response context:
+Results are stored in the response context. This is reliable only with `async: false`: in async mode the call returns before the evaluation finishes, so use a callback or the metrics instead.
 
 ```java
 ChatClientResponse response = chatClient.prompt()
@@ -144,7 +146,7 @@ public void evaluate(String prompt, String response) {
         .promptEvent(prompt)
         .completionEvent(response);
     
-    List<Map<String, Object>> spans = List.of(spanBuilder.build());
+    List<Map<String, Object>> spans = spanBuilder.buildSessionSpans();
     
     List<EvaluationResult> results = evaluationClient.evaluate(
         "Builtin.Helpfulness", spans);

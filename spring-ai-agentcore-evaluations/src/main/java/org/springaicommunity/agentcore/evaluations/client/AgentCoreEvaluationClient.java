@@ -99,8 +99,8 @@ public class AgentCoreEvaluationClient {
 	 * results.
 	 * @param evaluatorIds list of evaluator IDs to run
 	 * @param sessionSpans the spans in OTel-compatible format
-	 * @param executor executor used to run evaluator calls; typically the virtual-thread
-	 * executor wired by the auto-configuration
+	 * @param executor executor used to run evaluator calls; typically the fixed
+	 * platform-thread pool wired by the auto-configuration
 	 * @return list of evaluation results from all evaluators, in {@code evaluatorIds}
 	 * order
 	 */

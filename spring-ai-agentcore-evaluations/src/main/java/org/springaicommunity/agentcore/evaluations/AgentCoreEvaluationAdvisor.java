@@ -45,6 +45,7 @@ import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisor;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
+import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -281,6 +282,10 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 		Object conversationId = request.context().get("conversationId");
 		if (conversationId != null) {
 			return conversationId.toString();
+		}
+		Object chatMemoryConversationId = request.context().get(ChatMemory.CONVERSATION_ID);
+		if (chatMemoryConversationId != null) {
+			return chatMemoryConversationId.toString();
 		}
 		return UUID.randomUUID().toString();
 	}

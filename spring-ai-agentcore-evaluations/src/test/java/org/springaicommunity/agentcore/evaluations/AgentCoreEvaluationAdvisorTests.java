@@ -45,6 +45,7 @@ import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
+import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -284,6 +285,25 @@ class AgentCoreEvaluationAdvisorTests {
 		setup.accept(response);
 
 		assertThat(AgentCoreEvaluationAdvisor.resultsFrom(response)).containsExactlyElementsOf(expected);
+	}
+
+	@Test
+	void shouldUseChatMemoryConversationIdAsSessionId() {
+		AtomicReference<EvaluationEvent> captured = new AtomicReference<>();
+		given(this.client.evaluateAll(anyList(), anyList(), any())).willReturn(List.of());
+		AgentCoreEvaluationAdvisor advisor = AgentCoreEvaluationAdvisor.builder(this.client)
+			.async(false)
+			.callback(captured::set)
+			.build();
+
+		ChatClientRequest request = request("Hello");
+		request.context().put(ChatMemory.CONVERSATION_ID, "conversation-42");
+		CallAdvisorChain chain = mock(CallAdvisorChain.class);
+		given(chain.nextCall(any())).willReturn(response("Hi."));
+
+		advisor.adviseCall(request, chain);
+
+		assertThat(captured.get().sessionId()).isEqualTo("conversation-42");
 	}
 
 	private static ChatClientRequest request(String userText) {
