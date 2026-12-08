@@ -37,6 +37,7 @@ import org.slf4j.LoggerFactory;
 import org.springaicommunity.agentcore.evaluations.client.AgentCoreEvaluationClient;
 import org.springaicommunity.agentcore.evaluations.client.EvaluationEvent;
 import org.springaicommunity.agentcore.evaluations.client.EvaluationResult;
+import org.springaicommunity.agentcore.evaluations.client.ReferenceInputs;
 import org.springaicommunity.agentcore.evaluations.client.SpanEventBuilder;
 import reactor.core.publisher.Flux;
 
@@ -84,6 +85,14 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 	public static final String EVALUATION_RESULTS_KEY = "agentcore.evaluation.results";
 
 	/**
+	 * Request context key for ground truth ({@link ReferenceInputs}) to evaluate the turn
+	 * against, for example
+	 * {@code .advisors((a) -> a.param(AgentCoreEvaluationAdvisor.REFERENCE_INPUTS_KEY, reference))}.
+	 * Sent to every configured evaluator.
+	 */
+	public static final String REFERENCE_INPUTS_KEY = "agentcore.evaluation.reference-inputs";
+
+	/**
 	 * Extract the evaluation results stored on a chat response by this advisor.
 	 * <p>
 	 * Returns an empty list when the key is absent or the value is not a list of
@@ -123,6 +132,8 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 
 	private final boolean includeHistory;
 
+	private final double passThreshold;
+
 	/**
 	 * Shared default executor used when the caller does not supply one. A single fixed
 	 * pool of daemon platform threads is kept for the JVM lifetime so that manually
@@ -150,6 +161,7 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 		this.order = builder.order;
 		this.executor = (builder.executor != null) ? builder.executor : DEFAULT_EXECUTOR;
 		this.includeHistory = builder.includeHistory;
+		this.passThreshold = builder.passThreshold;
 	}
 
 	public static Builder builder(AgentCoreEvaluationClient client) {
@@ -210,7 +222,8 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 			// that waits for tasks queued to its own pool deadlocks the pool
 			// once every thread does it.
 			CompletableFuture.supplyAsync(() -> this.buildSpans(request, response, traceId, sessionId), this.executor)
-				.thenCompose((spans) -> (spans != null) ? this.evaluateAsync(response, sessionId, traceId, spans)
+				.thenCompose((spans) -> (spans != null)
+						? this.evaluateAsync(response, sessionId, traceId, spans, referenceInputs(request))
 						: CompletableFuture.completedFuture(null))
 				.exceptionally((ex) -> {
 					this.recordFailure(sessionId, unwrap(ex));
@@ -225,7 +238,8 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 			}
 			Instant start = Instant.now();
 			// Run all configured evaluators in parallel on the advisor's executor
-			List<EvaluationResult> results = this.client.evaluateAll(this.evaluatorIds, spans, this.executor);
+			List<EvaluationResult> results = this.client.evaluateAll(this.evaluatorIds, spans, referenceInputs(request),
+					this.executor);
 			this.publish(response, sessionId, traceId, results, Duration.between(start, Instant.now()));
 		}
 		catch (Exception ex) {
@@ -234,11 +248,15 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 	}
 
 	private CompletableFuture<Void> evaluateAsync(ChatClientResponse response, String sessionId, String traceId,
-			List<Map<String, Object>> spans) {
+			List<Map<String, Object>> spans, ReferenceInputs referenceInputs) {
 		Instant start = Instant.now();
-		return this.client.evaluateAllAsync(this.evaluatorIds, spans, this.executor)
+		return this.client.evaluateAllAsync(this.evaluatorIds, spans, referenceInputs, this.executor)
 			.thenAccept((results) -> this.publish(response, sessionId, traceId, results,
 					Duration.between(start, Instant.now())));
+	}
+
+	private static ReferenceInputs referenceInputs(ChatClientRequest request) {
+		return (request.context().get(REFERENCE_INPUTS_KEY) instanceof ReferenceInputs reference) ? reference : null;
 	}
 
 	private List<Map<String, Object>> buildSpans(ChatClientRequest request, ChatClientResponse response, String traceId,
@@ -282,7 +300,8 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 
 		// Invoke callback
 		if (this.callback != null) {
-			EvaluationEvent event = new EvaluationEvent(sessionId, traceId, results, Instant.now(), latency);
+			EvaluationEvent event = new EvaluationEvent(sessionId, traceId, results, Instant.now(), latency,
+					this.passThreshold);
 			this.callback.accept(event);
 		}
 
@@ -451,6 +470,8 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 
 		private boolean includeHistory = false;
 
+		private double passThreshold = EvaluationResult.DEFAULT_PASS_THRESHOLD;
+
 		private Builder(AgentCoreEvaluationClient client) {
 			Objects.requireNonNull(client, "AgentCoreEvaluationClient is required");
 			this.client = client;
@@ -493,6 +514,21 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 
 		public Builder includeHistory(boolean includeHistory) {
 			this.includeHistory = includeHistory;
+			return this;
+		}
+
+		/**
+		 * Score at or above which a result counts as passing in
+		 * {@link EvaluationEvent#allPassing()}.
+		 * @param passThreshold the minimum passing score, between 0.0 and 1.0
+		 * @return this builder
+		 * @throws IllegalArgumentException if the threshold is outside 0.0-1.0 or NaN
+		 */
+		public Builder passThreshold(double passThreshold) {
+			if (!(passThreshold >= 0.0 && passThreshold <= 1.0)) {
+				throw new IllegalArgumentException("passThreshold must be between 0.0 and 1.0, was " + passThreshold);
+			}
+			this.passThreshold = passThreshold;
 			return this;
 		}
 

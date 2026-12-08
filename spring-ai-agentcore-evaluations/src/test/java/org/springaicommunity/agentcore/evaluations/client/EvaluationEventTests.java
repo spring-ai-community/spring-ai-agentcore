@@ -53,4 +53,13 @@ class EvaluationEventTests {
 		return new EvaluationResult("evaluator", score, null, null, null, null, null);
 	}
 
+	@Test
+	void allPassingUsesTheEventThreshold() {
+		List<EvaluationResult> results = List
+			.of(new EvaluationResult("Builtin.Helpfulness", 0.6, "Good", null, null, null, null));
+
+		assertThat(new EvaluationEvent("s", "t", results, Instant.now(), Duration.ZERO).allPassing()).isTrue();
+		assertThat(new EvaluationEvent("s", "t", results, Instant.now(), Duration.ZERO, 0.7).allPassing()).isFalse();
+	}
+
 }

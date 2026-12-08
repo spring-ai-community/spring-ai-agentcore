@@ -13,6 +13,13 @@
         <property name="max" value="140"/>
     </module>
 
+    <!-- EvaluationResult keeps its pre-2.5 8-argument record constructor for
+         compatibility; the record has grown beyond ParameterNumber's limit. -->
+    <module name="SuppressionSingleFilter">
+        <property name="checks" value="ParameterNumber"/>
+        <property name="files" value="[\\/]EvaluationResult\.java$"/>
+    </module>
+
     <!-- Additions on top of Spring: naming, sizing, and bug catchers
          that aren't part of the Spring config. -->
     <module name="TreeWalker">

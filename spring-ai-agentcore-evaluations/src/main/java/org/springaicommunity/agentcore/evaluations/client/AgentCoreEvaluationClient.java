@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
@@ -29,10 +30,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.core.document.Document;
 import software.amazon.awssdk.services.bedrockagentcore.BedrockAgentCoreClient;
+import software.amazon.awssdk.services.bedrockagentcore.model.Context;
 import software.amazon.awssdk.services.bedrockagentcore.model.EvaluateRequest;
 import software.amazon.awssdk.services.bedrockagentcore.model.EvaluateResponse;
+import software.amazon.awssdk.services.bedrockagentcore.model.EvaluationContent;
+import software.amazon.awssdk.services.bedrockagentcore.model.EvaluationExpectedTrajectory;
 import software.amazon.awssdk.services.bedrockagentcore.model.EvaluationInput;
+import software.amazon.awssdk.services.bedrockagentcore.model.EvaluationReferenceInput;
 import software.amazon.awssdk.services.bedrockagentcore.model.EvaluationResultContent;
+import software.amazon.awssdk.services.bedrockagentcore.model.SpanContext;
 
 /**
  * Client for the AgentCore Evaluate API.
@@ -60,6 +66,23 @@ public class AgentCoreEvaluationClient {
 	 * @return list of evaluation results
 	 */
 	public List<EvaluationResult> evaluate(String evaluatorId, List<Map<String, Object>> sessionSpans) {
+		return this.evaluate(evaluatorId, sessionSpans, null);
+	}
+
+	/**
+	 * Evaluate session spans against ground truth using the specified evaluator. The
+	 * session and trace the ground truth applies to are read from the spans: the
+	 * {@code session.id} attribute and the {@code traceId}.
+	 * @param evaluatorId the evaluator ID (e.g., "Builtin.Correctness")
+	 * @param sessionSpans the spans in OTel-compatible format (from SpanEventBuilder)
+	 * @param referenceInputs the ground truth, or {@code null} for none
+	 * @return list of evaluation results
+	 * @throws IllegalArgumentException if ground truth is given but the spans carry no
+	 * {@code session.id}, or an expected response is given for spans of more than one
+	 * trace
+	 */
+	public List<EvaluationResult> evaluate(String evaluatorId, List<Map<String, Object>> sessionSpans,
+			ReferenceInputs referenceInputs) {
 		logger.debug("Evaluating with evaluator: {}, spans count: {}", evaluatorId, sessionSpans.size());
 		if (logger.isTraceEnabled()) {
 			logger.trace("Session spans: {}", sessionSpans);
@@ -69,12 +92,14 @@ public class AgentCoreEvaluationClient {
 
 		EvaluationInput evaluationInput = EvaluationInput.builder().sessionSpans(spanDocuments).build();
 
-		EvaluateRequest request = EvaluateRequest.builder()
+		EvaluateRequest.Builder request = EvaluateRequest.builder()
 			.evaluatorId(evaluatorId)
-			.evaluationInput(evaluationInput)
-			.build();
+			.evaluationInput(evaluationInput);
+		if (referenceInputs != null && !referenceInputs.isEmpty()) {
+			request.evaluationReferenceInputs(toReferenceInputs(referenceInputs, sessionSpans));
+		}
 
-		EvaluateResponse response = this.client.evaluate(request);
+		EvaluateResponse response = this.client.evaluate(request.build());
 
 		return this.mapResults(response.evaluationResults());
 	}
@@ -106,7 +131,22 @@ public class AgentCoreEvaluationClient {
 	 */
 	public List<EvaluationResult> evaluateAll(List<String> evaluatorIds, List<Map<String, Object>> sessionSpans,
 			Executor executor) {
-		return this.evaluateAllAsync(evaluatorIds, sessionSpans, executor).join();
+		return this.evaluateAll(evaluatorIds, sessionSpans, null, executor);
+	}
+
+	/**
+	 * Like {@link #evaluateAll(List, List, Executor)}, with ground truth for every
+	 * evaluator.
+	 * @param evaluatorIds list of evaluator IDs to run
+	 * @param sessionSpans the spans in OTel-compatible format
+	 * @param referenceInputs the ground truth, or {@code null} for none
+	 * @param executor executor used to run evaluator calls
+	 * @return list of evaluation results from all evaluators, in {@code evaluatorIds}
+	 * order
+	 */
+	public List<EvaluationResult> evaluateAll(List<String> evaluatorIds, List<Map<String, Object>> sessionSpans,
+			ReferenceInputs referenceInputs, Executor executor) {
+		return this.evaluateAllAsync(evaluatorIds, sessionSpans, referenceInputs, executor).join();
 	}
 
 	/**
@@ -122,13 +162,27 @@ public class AgentCoreEvaluationClient {
 	 */
 	public CompletableFuture<List<EvaluationResult>> evaluateAllAsync(List<String> evaluatorIds,
 			List<Map<String, Object>> sessionSpans, Executor executor) {
+		return this.evaluateAllAsync(evaluatorIds, sessionSpans, null, executor);
+	}
+
+	/**
+	 * Like {@link #evaluateAllAsync(List, List, Executor)}, with ground truth for every
+	 * evaluator.
+	 * @param evaluatorIds list of evaluator IDs to run
+	 * @param sessionSpans the spans in OTel-compatible format
+	 * @param referenceInputs the ground truth, or {@code null} for none
+	 * @param executor executor used to run evaluator calls
+	 * @return future of the results from all evaluators, in {@code evaluatorIds} order
+	 */
+	public CompletableFuture<List<EvaluationResult>> evaluateAllAsync(List<String> evaluatorIds,
+			List<Map<String, Object>> sessionSpans, ReferenceInputs referenceInputs, Executor executor) {
 		if (evaluatorIds.isEmpty()) {
 			return CompletableFuture.completedFuture(List.of());
 		}
 		List<CompletableFuture<List<EvaluationResult>>> futures = new ArrayList<>(evaluatorIds.size());
 		for (String evaluatorId : evaluatorIds) {
-			futures.add(CompletableFuture.supplyAsync(() -> this.evaluateWithErrorCapture(evaluatorId, sessionSpans),
-					executor));
+			futures.add(CompletableFuture.supplyAsync(
+					() -> this.evaluateWithErrorCapture(evaluatorId, sessionSpans, referenceInputs), executor));
 		}
 		// Per-task exceptions are captured inside evaluateWithErrorCapture, so the
 		// futures fail only if the executor rejects a task. Results follow submission
@@ -149,18 +203,80 @@ public class AgentCoreEvaluationClient {
 	 * never aborts because of a single evaluator failure.
 	 * @param evaluatorId the evaluator to invoke
 	 * @param sessionSpans the session spans payload
+	 * @param referenceInputs the ground truth, or {@code null} for none
 	 * @return per-evaluator results, with an error entry on failure
 	 */
-	private List<EvaluationResult> evaluateWithErrorCapture(String evaluatorId,
-			List<Map<String, Object>> sessionSpans) {
+	private List<EvaluationResult> evaluateWithErrorCapture(String evaluatorId, List<Map<String, Object>> sessionSpans,
+			ReferenceInputs referenceInputs) {
 		try {
-			return this.evaluate(evaluatorId, sessionSpans);
+			return this.evaluate(evaluatorId, sessionSpans, referenceInputs);
 		}
 		catch (Exception ex) {
 			logger.error("Evaluation failed for evaluator {}: {}", evaluatorId, ex.getMessage());
 			return List.of(new EvaluationResult(evaluatorId, null, null, null, null, null,
 					"ClientException:" + ex.getClass().getSimpleName(), ex.getMessage()));
 		}
+	}
+
+	// Session-level ground truth (assertions, trajectory) and trace-level ground truth
+	// (expected response) need different contexts, so they go into separate entries.
+	private static List<EvaluationReferenceInput> toReferenceInputs(ReferenceInputs reference,
+			List<Map<String, Object>> sessionSpans) {
+		String sessionId = sessionId(sessionSpans);
+		if (sessionId == null) {
+			throw new IllegalArgumentException("Ground truth needs spans with a session.id attribute");
+		}
+		List<EvaluationReferenceInput> inputs = new ArrayList<>(2);
+		if (!reference.assertions().isEmpty() || !reference.expectedToolNames().isEmpty()) {
+			EvaluationReferenceInput.Builder session = EvaluationReferenceInput.builder()
+				.context(context(sessionId, null));
+			if (!reference.assertions().isEmpty()) {
+				session.assertions(reference.assertions().stream().map(AgentCoreEvaluationClient::text).toList());
+			}
+			if (!reference.expectedToolNames().isEmpty()) {
+				session.expectedTrajectory(
+						EvaluationExpectedTrajectory.builder().toolNames(reference.expectedToolNames()).build());
+			}
+			inputs.add(session.build());
+		}
+		if (reference.expectedResponse() != null) {
+			List<String> traceIds = traceIds(sessionSpans);
+			if (traceIds.size() != 1) {
+				throw new IllegalArgumentException(
+						"An expected response needs spans of exactly one trace, found " + traceIds.size());
+			}
+			inputs.add(EvaluationReferenceInput.builder()
+				.context(context(sessionId, traceIds.get(0)))
+				.expectedResponse(text(reference.expectedResponse()))
+				.build());
+		}
+		return inputs;
+	}
+
+	private static Context context(String sessionId, String traceId) {
+		return Context.fromSpanContext(SpanContext.builder().sessionId(sessionId).traceId(traceId).build());
+	}
+
+	private static EvaluationContent text(String text) {
+		return EvaluationContent.fromText(text);
+	}
+
+	private static String sessionId(List<Map<String, Object>> sessionSpans) {
+		for (Map<String, Object> span : sessionSpans) {
+			if (span.get("attributes") instanceof Map<?, ?> attributes && attributes.get("session.id") != null) {
+				return attributes.get("session.id").toString();
+			}
+		}
+		return null;
+	}
+
+	private static List<String> traceIds(List<Map<String, Object>> sessionSpans) {
+		return sessionSpans.stream()
+			.map((span) -> span.get("traceId"))
+			.filter(Objects::nonNull)
+			.map(Object::toString)
+			.distinct()
+			.toList();
 	}
 
 	private static List<Document> convertToDocuments(List<Map<String, Object>> spans) {
@@ -233,8 +349,26 @@ public class AgentCoreEvaluationClient {
 				outputTokens = result.tokenUsage().outputTokens();
 			}
 
-			mapped.add(new EvaluationResult(result.evaluatorId(), result.value(), result.label(), result.explanation(),
-					inputTokens, outputTokens, result.errorCode(), result.errorMessage()));
+			EvaluationResult.Builder mappedResult = EvaluationResult.builder()
+				.evaluatorId(result.evaluatorId())
+				.score(result.value())
+				.label(result.label())
+				.explanation(result.explanation())
+				.inputTokens(inputTokens)
+				.outputTokens(outputTokens)
+				.errorCode(result.errorCode())
+				.errorMessage(result.errorMessage())
+				.evaluatorArn(result.evaluatorArn())
+				.evaluatorName(result.evaluatorName())
+				.evaluationDimensionName(result.evaluationDimensionName());
+			if (result.hasIgnoredReferenceInputFields()) {
+				mappedResult.ignoredReferenceInputFields(result.ignoredReferenceInputFields());
+			}
+			SpanContext context = (result.context() != null) ? result.context().spanContext() : null;
+			if (context != null) {
+				mappedResult.sessionId(context.sessionId()).traceId(context.traceId()).spanId(context.spanId());
+			}
+			mapped.add(mappedResult.build());
 		}
 		return mapped;
 	}

@@ -40,6 +40,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springaicommunity.agentcore.evaluations.client.AgentCoreEvaluationClient;
 import org.springaicommunity.agentcore.evaluations.client.EvaluationEvent;
 import org.springaicommunity.agentcore.evaluations.client.EvaluationResult;
+import org.springaicommunity.agentcore.evaluations.client.ReferenceInputs;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
@@ -60,8 +61,10 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
@@ -103,7 +106,7 @@ class AgentCoreEvaluationAdvisorTests {
 
 		EvaluationResult result = new EvaluationResult("Builtin.Helpfulness", 0.83, "Very Helpful", "ok", 100, 20,
 				null);
-		given(this.client.evaluateAll(anyList(), anyList(), any())).willReturn(List.of(result));
+		given(this.client.evaluateAll(anyList(), anyList(), any(), any())).willReturn(List.of(result));
 
 		AgentCoreEvaluationAdvisor advisor = AgentCoreEvaluationAdvisor.builder(this.client)
 			.async(false)
@@ -137,7 +140,7 @@ class AgentCoreEvaluationAdvisorTests {
 
 		EvaluationResult errored = new EvaluationResult("Builtin.Helpfulness", null, null, null, null, null,
 				"AgentSpanMappingException");
-		given(this.client.evaluateAll(anyList(), anyList(), any())).willReturn(List.of(errored));
+		given(this.client.evaluateAll(anyList(), anyList(), any(), any())).willReturn(List.of(errored));
 
 		AgentCoreEvaluationAdvisor advisor = AgentCoreEvaluationAdvisor.builder(this.client)
 			.async(false)
@@ -159,7 +162,7 @@ class AgentCoreEvaluationAdvisorTests {
 	@Test
 	void shouldAggregateStreamingChunksForEvaluation() {
 		AtomicReference<List<?>> capturedSpans = new AtomicReference<>();
-		given(this.client.evaluateAll(anyList(), anyList(), any())).willAnswer((inv) -> {
+		given(this.client.evaluateAll(anyList(), anyList(), any(), any())).willAnswer((inv) -> {
 			capturedSpans.set(inv.getArgument(1));
 			return List.of();
 		});
@@ -177,7 +180,7 @@ class AgentCoreEvaluationAdvisorTests {
 
 	@Test
 	void streamingShouldEmitChunksBeforeSourceCompletes() {
-		given(this.client.evaluateAll(anyList(), anyList(), any())).willReturn(List.of());
+		given(this.client.evaluateAll(anyList(), anyList(), any(), any())).willReturn(List.of());
 
 		AgentCoreEvaluationAdvisor advisor = AgentCoreEvaluationAdvisor.builder(this.client).async(false).build();
 
@@ -193,11 +196,11 @@ class AgentCoreEvaluationAdvisorTests {
 		// Source has NOT completed yet; downstream must already have both chunks.
 		assertThat(received).hasSize(2);
 		// Evaluation must not have fired yet.
-		then(this.client).should(never()).evaluateAll(anyList(), anyList(), any());
+		then(this.client).should(never()).evaluateAll(anyList(), anyList(), any(), any());
 
 		source.tryEmitComplete();
 		sub.dispose();
-		then(this.client).should(times(1)).evaluateAll(anyList(), anyList(), any());
+		then(this.client).should(times(1)).evaluateAll(anyList(), anyList(), any(), any());
 	}
 
 	@Test
@@ -212,7 +215,7 @@ class AgentCoreEvaluationAdvisorTests {
 
 		advisor.adviseStream(request("hi"), chain).collectList().block();
 
-		then(this.client).should(never()).evaluateAll(anyList(), anyList(), any());
+		then(this.client).should(never()).evaluateAll(anyList(), anyList(), any(), any());
 	}
 
 	@Test
@@ -227,7 +230,7 @@ class AgentCoreEvaluationAdvisorTests {
 		source.tryEmitNext(response("partial"));
 		sub.dispose();
 
-		then(this.client).should(never()).evaluateAll(anyList(), anyList(), any());
+		then(this.client).should(never()).evaluateAll(anyList(), anyList(), any(), any());
 	}
 
 	@Test
@@ -236,7 +239,7 @@ class AgentCoreEvaluationAdvisorTests {
 		AgentCoreEvaluationMetrics metrics = new AgentCoreEvaluationMetrics(registry);
 		EvaluationResult result = new EvaluationResult("Builtin.Helpfulness", 0.83, "Very Helpful", "ok", 100, 20,
 				null);
-		given(this.client.evaluateAllAsync(anyList(), anyList(), any()))
+		given(this.client.evaluateAllAsync(anyList(), anyList(), any(), any()))
 			.willReturn(CompletableFuture.completedFuture(List.of(result)));
 
 		AgentCoreEvaluationAdvisor advisor = AgentCoreEvaluationAdvisor.builder(this.client)
@@ -330,7 +333,7 @@ class AgentCoreEvaluationAdvisorTests {
 	@Test
 	void shouldUseChatMemoryConversationIdAsSessionId() {
 		AtomicReference<EvaluationEvent> captured = new AtomicReference<>();
-		given(this.client.evaluateAll(anyList(), anyList(), any())).willReturn(List.of());
+		given(this.client.evaluateAll(anyList(), anyList(), any(), any())).willReturn(List.of());
 		AgentCoreEvaluationAdvisor advisor = AgentCoreEvaluationAdvisor.builder(this.client)
 			.async(false)
 			.callback(captured::set)
@@ -344,6 +347,29 @@ class AgentCoreEvaluationAdvisorTests {
 		advisor.adviseCall(request, chain);
 
 		assertThat(captured.get().sessionId()).isEqualTo("conversation-42");
+	}
+
+	@Test
+	void shouldPassReferenceInputsFromRequestContextToEvaluators() {
+		ReferenceInputs reference = ReferenceInputs.expectedResponse("Paris");
+		given(this.client.evaluateAll(anyList(), anyList(), any(), any())).willReturn(List.of());
+		AgentCoreEvaluationAdvisor advisor = AgentCoreEvaluationAdvisor.builder(this.client).async(false).build();
+		ChatClientRequest request = request("What is the capital of France?");
+		request.context().put(AgentCoreEvaluationAdvisor.REFERENCE_INPUTS_KEY, reference);
+		CallAdvisorChain chain = mock(CallAdvisorChain.class);
+		given(chain.nextCall(any())).willReturn(response("Paris."));
+
+		advisor.adviseCall(request, chain);
+
+		then(this.client).should().evaluateAll(anyList(), anyList(), eq(reference), any());
+	}
+
+	@Test
+	void shouldRejectInvalidPassThreshold() {
+		AgentCoreEvaluationAdvisor.Builder builder = AgentCoreEvaluationAdvisor.builder(this.client);
+
+		assertThatIllegalArgumentException().isThrownBy(() -> builder.passThreshold(Double.NaN));
+		assertThatIllegalArgumentException().isThrownBy(() -> builder.passThreshold(70));
 	}
 
 	private static ChatClientRequest request(String userText) {
