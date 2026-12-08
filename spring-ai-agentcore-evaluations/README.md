@@ -91,10 +91,10 @@ Results are stored in the response context. This is reliable only with `async: f
 ```java
 ChatClientResponse response = chatClient.prompt()
     .user("What is the capital of France?")
-    .call();
+    .call()
+    .chatClientResponse();
 
-List<EvaluationResult> results = (List<EvaluationResult>) 
-    response.context().get(AgentCoreEvaluationAdvisor.EVALUATION_RESULTS_KEY);
+List<EvaluationResult> results = AgentCoreEvaluationAdvisor.resultsFrom(response);
 
 for (EvaluationResult result : results) {
     System.out.println("Evaluator: " + result.evaluatorId());
