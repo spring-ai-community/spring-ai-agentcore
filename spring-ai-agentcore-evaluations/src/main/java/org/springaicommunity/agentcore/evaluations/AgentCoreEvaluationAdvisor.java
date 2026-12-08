@@ -19,6 +19,7 @@ package org.springaicommunity.agentcore.evaluations;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -28,6 +29,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -172,7 +174,9 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 	public ChatClientResponse adviseCall(ChatClientRequest request, CallAdvisorChain chain) {
 		ChatClientResponse response = chain.nextCall(request);
 
-		if (this.shouldSample()) {
+		// Inside the tool loop, a response that asks for tool calls is an intermediate
+		// round: the turn is evaluated once, on its final answer.
+		if (!hasToolCalls(response) && this.shouldSample()) {
 			this.runEvaluation(request, response);
 		}
 
@@ -187,9 +191,13 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 		boolean sampled = this.shouldSample();
 		StringBuilder text = (sampled) ? new StringBuilder() : null;
 		AtomicReference<ChatClientResponse> last = new AtomicReference<>();
+		AtomicBoolean toolRound = new AtomicBoolean();
 
 		return chain.nextStream(request).doOnNext((chunk) -> {
 			last.set(chunk);
+			if (hasToolCalls(chunk)) {
+				toolRound.set(true);
+			}
 			if (sampled) {
 				String t = this.extractAssistantResponse(chunk);
 				if (t != null) {
@@ -197,10 +205,14 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 				}
 			}
 		}).doOnComplete(() -> {
-			if (sampled && last.get() != null) {
+			if (sampled && !toolRound.get() && last.get() != null) {
 				this.runEvaluation(request, this.aggregated(last.get(), text.toString()));
 			}
 		});
+	}
+
+	private static boolean hasToolCalls(ChatClientResponse response) {
+		return response.chatResponse() != null && response.chatResponse().hasToolCalls();
 	}
 
 	private ChatClientResponse aggregated(ChatClientResponse last, String text) {
@@ -270,14 +282,48 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 		}
 
 		// Build OTel-compatible spans and events
-		return SpanEventBuilder.agentInvocation(traceId, sessionId)
+		SpanEventBuilder spans = SpanEventBuilder.agentInvocation(traceId, sessionId)
 			.promptEvent(userPrompt)
 			.completionEvent(assistantResponse)
 			.modelId(this.extractModelId(response))
 			.finishReason(this.extractFinishReason(response))
 			.tokenUsage(this.extractInputTokens(response), this.extractOutputTokens(response))
-			.history((this.includeHistory) ? this.extractHistory(request) : List.of())
-			.buildSessionSpans();
+			.history((this.includeHistory) ? this.extractHistory(request) : List.of());
+		addToolCalls(request, spans);
+		return spans.buildSessionSpans();
+	}
+
+	// Adds the tool calls of the current turn: the tool calls requested after the last
+	// user message, with the results from the tool response messages. They are visible
+	// because the advisor runs inside ToolCallingAdvisor's loop, which sends the turn's
+	// tool calls and responses with the final model call.
+	private static void addToolCalls(ChatClientRequest request, SpanEventBuilder spans) {
+		List<Message> all = request.prompt().getInstructions();
+		int start = lastUserMessageIndex(all) + 1;
+		Map<String, String> results = new HashMap<>();
+		for (int i = start; i < all.size(); i++) {
+			if (all.get(i) instanceof ToolResponseMessage toolResponses) {
+				for (ToolResponseMessage.ToolResponse toolResponse : toolResponses.getResponses()) {
+					results.put(toolResponse.id(), toolResponse.responseData());
+				}
+			}
+		}
+		for (int i = start; i < all.size(); i++) {
+			if (all.get(i) instanceof AssistantMessage assistant && assistant.hasToolCalls()) {
+				for (AssistantMessage.ToolCall toolCall : assistant.getToolCalls()) {
+					spans.toolCall(toolCall.id(), toolCall.name(), toolCall.arguments(), results.get(toolCall.id()));
+				}
+			}
+		}
+	}
+
+	private static int lastUserMessageIndex(List<Message> messages) {
+		for (int i = messages.size() - 1; i >= 0; i--) {
+			if (messages.get(i) instanceof UserMessage) {
+				return i;
+			}
+		}
+		return -1;
 	}
 
 	private void publish(ChatClientResponse response, String sessionId, String traceId, List<EvaluationResult> results,
@@ -350,30 +396,24 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 	}
 
 	/**
-	 * Convert all messages in {@code request.prompt().getInstructions()} — except the
-	 * final {@code UserMessage}, which is emitted separately as the current user prompt —
-	 * into the ADOT body-message shape so they can be attached to {@code input.messages}.
-	 * System messages, prior user/assistant turns (spliced in by a {@code ChatMemory}
-	 * advisor), and {@code ToolResponseMessage} entries are included. Any intermediate
-	 * {@code AssistantMessage.toolCalls} from the current turn are not visible here, see
-	 * design doc Extension 5.1.
+	 * Convert the messages in {@code request.prompt().getInstructions()} before the final
+	 * {@code UserMessage}, which is emitted separately as the current user prompt, into
+	 * the ADOT body-message shape so they can be attached to {@code input.messages}.
+	 * System messages and prior user/assistant/tool messages (spliced in by a
+	 * {@code ChatMemory} advisor) are included. The current turn's tool calls and
+	 * responses come after the final {@code UserMessage} and are emitted as tool spans
+	 * instead.
 	 * @param request the chat client request whose prompt history is being extracted
 	 * @return body-message entries for prior history (excluding the trailing user prompt)
 	 */
 	private List<Map<String, Object>> extractHistory(ChatClientRequest request) {
 		List<Message> all = request.prompt().getInstructions();
-		int lastUserIdx = -1;
-		for (int i = all.size() - 1; i >= 0; i--) {
-			if (all.get(i) instanceof UserMessage) {
-				lastUserIdx = i;
-				break;
-			}
-		}
+		int lastUserIdx = lastUserMessageIndex(all);
+		// Messages after the last user message are the current turn's tool calls and
+		// responses; they are emitted as tool spans, not as history.
+		int end = (lastUserIdx >= 0) ? lastUserIdx : all.size();
 		List<Map<String, Object>> out = new ArrayList<>();
-		for (int i = 0; i < all.size(); i++) {
-			if (i == lastUserIdx) {
-				continue;
-			}
+		for (int i = 0; i < end; i++) {
 			Message msg = all.get(i);
 			if (msg instanceof SystemMessage sm) {
 				out.add(Map.of("role", "system", "content", sm.getText()));

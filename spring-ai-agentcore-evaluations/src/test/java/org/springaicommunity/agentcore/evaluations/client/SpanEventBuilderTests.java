@@ -181,4 +181,29 @@ class SpanEventBuilderTests {
 		return (Map<String, Object>) span.get("scope");
 	}
 
+	@Test
+	@SuppressWarnings("unchecked")
+	void toolCallsAreEmittedAsChildToolSpansWithInputAndOutput() {
+		List<Map<String, Object>> sessionSpans = SpanEventBuilder.agentInvocation(TRACE_ID, SESSION_ID)
+			.promptEvent("What is the weather in Paris?")
+			.toolCall("call-1", "get_weather", "{\"city\":\"Paris\"}", "sunny")
+			.completionEvent("It is sunny.")
+			.buildSessionSpans();
+
+		assertThat(sessionSpans).hasSize(4);
+		String agentSpanId = (String) sessionSpans.get(0).get("spanId");
+		Map<String, Object> toolSpan = sessionSpans.get(2);
+		assertThat(toolSpan.get("traceId")).isEqualTo(TRACE_ID);
+		assertThat(toolSpan.get("parentSpanId")).isEqualTo(agentSpanId);
+		assertThat(toolSpan.get("name")).isEqualTo("execute_tool get_weather");
+		assertThat((Map<String, Object>) toolSpan.get("attributes"))
+			.containsEntry("gen_ai.operation.name", "execute_tool")
+			.containsEntry("gen_ai.tool.name", "get_weather")
+			.containsEntry("gen_ai.tool.call.id", "call-1")
+			.containsEntry("session.id", SESSION_ID);
+		Map<String, Object> toolEvent = sessionSpans.get(3);
+		assertThat(toolEvent.get("spanId")).isEqualTo(toolSpan.get("spanId"));
+		assertThat(toolEvent.get("body").toString()).contains("{\"city\":\"Paris\"}").contains("sunny");
+	}
+
 }

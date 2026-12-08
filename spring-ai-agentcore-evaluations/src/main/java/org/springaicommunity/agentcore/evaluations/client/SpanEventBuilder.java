@@ -94,6 +94,8 @@ public final class SpanEventBuilder {
 	 */
 	private List<Map<String, Object>> history = List.of();
 
+	private final List<ToolCall> toolCalls = new ArrayList<>();
+
 	private SpanEventBuilder(String traceId, String sessionId) {
 		this.traceId = (traceId != null) ? traceId : generateTraceId();
 		this.spanId = generateSpanId();
@@ -191,6 +193,24 @@ public final class SpanEventBuilder {
 	}
 
 	/**
+	 * Add a tool call of this turn. Each tool call is emitted as an {@code execute_tool}
+	 * span, a child of the agent span, plus a log record with the tool's input and
+	 * output, in the shape the Python {@code span_to_adot_serializer} produces for
+	 * Strands tool spans. The tool-level evaluators
+	 * ({@code Builtin.ToolSelectionAccuracy}, {@code Builtin.ToolParameterAccuracy}) and
+	 * the trajectory evaluators score these.
+	 * @param id the tool call id
+	 * @param name the tool name
+	 * @param arguments the tool input, typically a JSON object
+	 * @param result the tool output
+	 * @return this builder
+	 */
+	public SpanEventBuilder toolCall(String id, String name, String arguments, String result) {
+		this.toolCalls.add(new ToolCall(id, name, arguments, result));
+		return this;
+	}
+
+	/**
 	 * Build all session spans (span + events) as required by the Evaluate API.
 	 * @return list of spans and events to pass to sessionSpans
 	 */
@@ -202,6 +222,12 @@ public final class SpanEventBuilder {
 
 		// Add the event with input/output
 		sessionSpans.add(this.buildEvent());
+
+		for (ToolCall toolCall : this.toolCalls) {
+			String toolSpanId = generateSpanId();
+			sessionSpans.add(this.buildToolSpan(toolCall, toolSpanId));
+			sessionSpans.add(this.buildToolEvent(toolCall, toolSpanId));
+		}
 
 		return sessionSpans;
 	}
@@ -256,6 +282,51 @@ public final class SpanEventBuilder {
 		return event;
 	}
 
+	private Map<String, Object> buildToolSpan(ToolCall toolCall, String toolSpanId) {
+		Map<String, Object> span = this.commonFields();
+		span.put("spanId", toolSpanId);
+		span.put("scope", Map.of("name", SCOPE_NAME, "version", ""));
+		span.put("parentSpanId", this.spanId);
+		span.put("name", "execute_tool " + toolCall.name());
+		span.put("kind", "INTERNAL");
+		span.put("startTimeUnixNano", this.startTimeNano);
+		span.put("endTimeUnixNano", this.endTimeNano);
+		span.put("durationNano", this.endTimeNano - this.startTimeNano);
+
+		Map<String, Object> attributes = new HashMap<>();
+		attributes.put("gen_ai.operation.name", "execute_tool");
+		attributes.put("gen_ai.system", "strands-agents");
+		attributes.put("gen_ai.tool.name", toolCall.name());
+		attributes.put("gen_ai.tool.call.id", toolCall.id());
+		attributes.put("gen_ai.tool.status", "success");
+		if (this.sessionId != null) {
+			attributes.put("session.id", this.sessionId);
+		}
+		span.put("attributes", attributes);
+		span.put("status", Map.of("code", "OK"));
+		return span;
+	}
+
+	private Map<String, Object> buildToolEvent(ToolCall toolCall, String toolSpanId) {
+		Map<String, Object> event = this.commonFields();
+		event.put("spanId", toolSpanId);
+		event.put("scope", Map.of("name", SCOPE_NAME));
+		event.put("timeUnixNano", this.endTimeNano);
+		event.put("observedTimeUnixNano", this.endTimeNano + 100_000L);
+		event.put("severityNumber", 9);
+		event.put("severityText", "");
+		event.put("attributes", Map.of("event.name", SCOPE_NAME));
+		String arguments = (toolCall.arguments() != null) ? toolCall.arguments() : "{}";
+		String result = (toolCall.result() != null) ? toolCall.result() : "";
+		event.put("body",
+				Map.of("input", Map.of("messages",
+						List.of(Map.of("role", "tool", "content",
+								Map.of("content", arguments, "role", "tool", "id", toolCall.id())))),
+						"output", Map.of("messages", List.of(Map.of("role", "assistant", "content",
+								Map.of("message", result, "id", toolCall.id()))))));
+		return event;
+	}
+
 	private Map<String, Object> buildBody() {
 		Map<String, Object> body = new HashMap<>();
 		if (this.userPrompt != null || !this.history.isEmpty()) {
@@ -305,6 +376,9 @@ public final class SpanEventBuilder {
 
 	private static long toNanos(Instant instant) {
 		return instant.getEpochSecond() * 1_000_000_000L + instant.getNano();
+	}
+
+	private record ToolCall(String id, String name, String arguments, String result) {
 	}
 
 }
