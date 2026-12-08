@@ -372,6 +372,21 @@ class AgentCoreEvaluationAdvisorTests {
 		assertThatIllegalArgumentException().isThrownBy(() -> builder.passThreshold(70));
 	}
 
+	@Test
+	void nanSampleRateEvaluatesEveryTurn() {
+		given(this.client.evaluateAll(anyList(), anyList(), any(), any())).willReturn(List.of());
+		AgentCoreEvaluationAdvisor advisor = AgentCoreEvaluationAdvisor.builder(this.client)
+			.async(false)
+			.sampleRate(Double.NaN)
+			.build();
+		CallAdvisorChain chain = mock(CallAdvisorChain.class);
+		given(chain.nextCall(any())).willReturn(response("Paris."));
+
+		advisor.adviseCall(request("What is the capital of France?"), chain);
+
+		then(this.client).should().evaluateAll(anyList(), anyList(), any(), any());
+	}
+
 	private static ChatClientRequest request(String userText) {
 		return ChatClientRequest.builder()
 			.prompt(new Prompt(new UserMessage(userText)))

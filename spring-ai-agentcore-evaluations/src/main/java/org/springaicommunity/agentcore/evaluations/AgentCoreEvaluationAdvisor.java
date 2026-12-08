@@ -488,7 +488,8 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 		}
 
 		public Builder sampleRate(double sampleRate) {
-			this.sampleRate = Math.max(0.0, Math.min(1.0, sampleRate));
+			// NaN would disable sampling silently; treat it like an unset rate
+			this.sampleRate = (Double.isNaN(sampleRate)) ? 1.0 : Math.max(0.0, Math.min(1.0, sampleRate));
 			return this;
 		}
 
