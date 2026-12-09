@@ -369,17 +369,11 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 	}
 
 	private String extractSessionId(ChatClientRequest request) {
-		String sessionId = Objects.toString(request.context().get("sessionId"), null);
-		if (StringUtils.hasText(sessionId)) {
-			return sessionId;
-		}
-		String conversationId = Objects.toString(request.context().get("conversationId"), null);
-		if (StringUtils.hasText(conversationId)) {
-			return conversationId;
-		}
-		String chatMemoryConversationId = Objects.toString(request.context().get(MemoryAdvisor.CONVERSATION_ID), null);
-		if (StringUtils.hasText(chatMemoryConversationId)) {
-			return chatMemoryConversationId;
+		for (String key : List.of("sessionId", "conversationId", MemoryAdvisor.CONVERSATION_ID)) {
+			String sessionId = Objects.toString(request.context().get(key), null);
+			if (StringUtils.hasText(sessionId)) {
+				return sessionId;
+			}
 		}
 		return UUID.randomUUID().toString();
 	}
