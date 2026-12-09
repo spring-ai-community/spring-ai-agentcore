@@ -199,14 +199,14 @@ public final class SpanEventBuilder {
 	 * Strands tool spans. The tool-level evaluators
 	 * ({@code Builtin.ToolSelectionAccuracy}, {@code Builtin.ToolParameterAccuracy}) and
 	 * the trajectory evaluators score these.
-	 * @param id the tool call id
+	 * @param id the tool call id; {@code null} is emitted as an empty id
 	 * @param name the tool name
 	 * @param arguments the tool input, typically a JSON object
 	 * @param result the tool output
 	 * @return this builder
 	 */
 	public SpanEventBuilder toolCall(String id, String name, String arguments, String result) {
-		this.toolCalls.add(new ToolCall(id, name, arguments, result));
+		this.toolCalls.add(new ToolCall((id != null) ? id : "", name, arguments, result));
 		return this;
 	}
 
