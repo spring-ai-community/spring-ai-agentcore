@@ -57,6 +57,8 @@ class AgentCoreEvaluationPropertiesTests {
 			.isEqualTo(1.0);
 		assertThat(new AgentCoreEvaluationProperties(true, null, null, null, null, 1.5, null, null, null).sampleRate())
 			.isEqualTo(1.0);
+		assertThat(new AgentCoreEvaluationProperties(true, null, null, null, null, Double.NaN, null, null, null)
+			.sampleRate()).isEqualTo(1.0);
 	}
 
 	@Test
