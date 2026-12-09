@@ -72,10 +72,17 @@ public class AgentCoreEvaluationAutoConfiguration {
 	 * threads: evaluation work blocks on remote Bedrock calls, so the pool is sized for
 	 * I/O concurrency rather than CPU cores. A platform-thread pool (instead of virtual
 	 * threads) keeps the Java 17 baseline.
+	 * <p>
+	 * The destroy method is {@code shutdown} rather than {@code close}:
+	 * {@code ExecutorService.close()} exists only from Java 19, and a named destroy
+	 * method that does not exist fails startup with a
+	 * {@code BeanDefinitionValidationException} on Java 17. Closing the context therefore
+	 * does not wait for in-flight evaluations, which matches the destroy method Spring
+	 * infers for an {@code ExecutorService}.
 	 * @param properties the evaluation properties supplying the pool size
 	 * @return the evaluation executor service
 	 */
-	@Bean(name = EXECUTOR_BEAN_NAME, destroyMethod = "close")
+	@Bean(name = EXECUTOR_BEAN_NAME, destroyMethod = "shutdown")
 	@ConditionalOnMissingBean(name = EXECUTOR_BEAN_NAME)
 	public ExecutorService agentCoreEvaluationExecutor(AgentCoreEvaluationProperties properties) {
 		return Executors.newFixedThreadPool(properties.executorPoolSize(), daemonThreadFactory());
