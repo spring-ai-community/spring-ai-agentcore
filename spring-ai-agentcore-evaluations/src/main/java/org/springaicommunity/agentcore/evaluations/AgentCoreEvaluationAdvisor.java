@@ -49,9 +49,9 @@ import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
+import org.springframework.ai.chat.client.advisor.api.MemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisor;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
-import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -59,6 +59,7 @@ import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
+import org.springframework.util.StringUtils;
 
 /**
  * Advisor that evaluates agent responses using the AgentCore Evaluate API.
@@ -376,17 +377,11 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 	}
 
 	private String extractSessionId(ChatClientRequest request) {
-		Object sessionId = request.context().get("sessionId");
-		if (sessionId != null) {
-			return sessionId.toString();
-		}
-		Object conversationId = request.context().get("conversationId");
-		if (conversationId != null) {
-			return conversationId.toString();
-		}
-		Object chatMemoryConversationId = request.context().get(ChatMemory.CONVERSATION_ID);
-		if (chatMemoryConversationId != null) {
-			return chatMemoryConversationId.toString();
+		for (String key : List.of("sessionId", "conversationId", MemoryAdvisor.CONVERSATION_ID)) {
+			String sessionId = Objects.toString(request.context().get(key), null);
+			if (StringUtils.hasText(sessionId)) {
+				return sessionId;
+			}
 		}
 		return UUID.randomUUID().toString();
 	}

@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -52,6 +53,7 @@ import software.amazon.awssdk.services.bedrockagentcore.model.EvaluationResultCo
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
+import org.springframework.ai.chat.client.advisor.api.MemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -349,6 +351,48 @@ class AgentCoreEvaluationAdvisorTests {
 		assertThat(captured.get().sessionId()).isEqualTo("conversation-42");
 	}
 
+	/**
+	 * Cases for {@link #shouldResolveSessionIdFromFirstKeyWithText(String, Map, String)}:
+	 * the keys are read in the order {@code sessionId}, {@code conversationId},
+	 * {@link MemoryAdvisor#CONVERSATION_ID}, and blank values are skipped.
+	 */
+	static Stream<Arguments> sessionIdCases() {
+		return Stream.of(
+				Arguments.of("sessionId before conversationId and chat memory id",
+						Map.of("sessionId", "session-1", "conversationId", "conversation-1",
+								MemoryAdvisor.CONVERSATION_ID, "memory-1"),
+						"session-1"),
+				Arguments.of("conversationId before chat memory id",
+						Map.of("conversationId", "conversation-1", MemoryAdvisor.CONVERSATION_ID, "memory-1"),
+						"conversation-1"),
+				Arguments.of("empty sessionId is skipped", Map.of("sessionId", "", "conversationId", "conversation-1"),
+						"conversation-1"),
+				Arguments.of("whitespace sessionId is skipped",
+						Map.of("sessionId", "  ", "conversationId", "conversation-1"), "conversation-1"),
+				Arguments.of("blank conversationId is skipped",
+						Map.of("conversationId", " ", MemoryAdvisor.CONVERSATION_ID, "memory-1"), "memory-1"),
+				Arguments.of("non-String sessionId uses its string form",
+						Map.of("sessionId", 42L, "conversationId", "conversation-1"), "42"));
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("sessionIdCases")
+	void shouldResolveSessionIdFromFirstKeyWithText(String name, Map<String, Object> context, String expected) {
+		ChatClientRequest request = request("Hello");
+		request.context().putAll(context);
+
+		assertThat(this.evaluatedSessionId(request)).isEqualTo(expected);
+	}
+
+	@Test
+	void shouldUseRandomSessionIdWhenAllSessionKeysAreBlank() {
+		ChatClientRequest request = request("Hello");
+		request.context().putAll(Map.of("sessionId", "", "conversationId", "  ", MemoryAdvisor.CONVERSATION_ID, "\t"));
+
+		assertThat(this.evaluatedSessionId(request))
+			.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+	}
+
 	@Test
 	void shouldPassReferenceInputsFromRequestContextToEvaluators() {
 		ReferenceInputs reference = ReferenceInputs.expectedResponse("Paris");
@@ -385,6 +429,21 @@ class AgentCoreEvaluationAdvisorTests {
 		advisor.adviseCall(request("What is the capital of France?"), chain);
 
 		then(this.client).should().evaluateAll(anyList(), anyList(), any(), any());
+	}
+
+	private String evaluatedSessionId(ChatClientRequest request) {
+		AtomicReference<EvaluationEvent> captured = new AtomicReference<>();
+		given(this.client.evaluateAll(anyList(), anyList(), any(), any())).willReturn(List.of());
+		AgentCoreEvaluationAdvisor advisor = AgentCoreEvaluationAdvisor.builder(this.client)
+			.async(false)
+			.callback(captured::set)
+			.build();
+		CallAdvisorChain chain = mock(CallAdvisorChain.class);
+		given(chain.nextCall(any())).willReturn(response("Hi."));
+
+		advisor.adviseCall(request, chain);
+
+		return captured.get().sessionId();
 	}
 
 	private static ChatClientRequest request(String userText) {
