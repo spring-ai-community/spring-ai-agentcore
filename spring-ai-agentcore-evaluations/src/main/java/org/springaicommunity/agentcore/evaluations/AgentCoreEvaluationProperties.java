@@ -83,7 +83,8 @@ public record AgentCoreEvaluationProperties(boolean enabled, String region, List
 		if (metricsEnabled == null) {
 			metricsEnabled = Boolean.TRUE;
 		}
-		if (sampleRate == null || sampleRate < 0.0 || sampleRate > 1.0) {
+		// written so that NaN also falls back to the default
+		if (sampleRate == null || !(sampleRate >= 0.0 && sampleRate <= 1.0)) {
 			sampleRate = 1.0;
 		}
 		if (includeHistory == null) {
