@@ -20,9 +20,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -296,22 +298,28 @@ public final class AgentCoreEvaluationAdvisor implements CallAdvisor, StreamAdvi
 	// Adds the tool calls of the current turn: the tool calls requested after the last
 	// user message, with the results from the tool response messages. They are visible
 	// because the advisor runs inside ToolCallingAdvisor's loop, which sends the turn's
-	// tool calls and responses with the final model call.
+	// tool calls and responses with the final model call. Results are matched to calls by
+	// id, in order: some providers return the same empty id for every call, and a
+	// response may carry the call id without the tool name.
 	private static void addToolCalls(ChatClientRequest request, SpanEventBuilder spans) {
 		List<Message> all = request.prompt().getInstructions();
 		int start = lastUserMessageIndex(all) + 1;
-		Map<String, String> results = new HashMap<>();
+		// HashMap allows a null id, and LinkedList, unlike ArrayDeque, a null result.
+		Map<String, Queue<String>> results = new HashMap<>();
 		for (int i = start; i < all.size(); i++) {
 			if (all.get(i) instanceof ToolResponseMessage toolResponses) {
 				for (ToolResponseMessage.ToolResponse toolResponse : toolResponses.getResponses()) {
-					results.put(toolResponse.id(), toolResponse.responseData());
+					results.computeIfAbsent(toolResponse.id(), (id) -> new LinkedList<>())
+						.add(toolResponse.responseData());
 				}
 			}
 		}
 		for (int i = start; i < all.size(); i++) {
 			if (all.get(i) instanceof AssistantMessage assistant && assistant.hasToolCalls()) {
 				for (AssistantMessage.ToolCall toolCall : assistant.getToolCalls()) {
-					spans.toolCall(toolCall.id(), toolCall.name(), toolCall.arguments(), results.get(toolCall.id()));
+					Queue<String> callResults = results.get(toolCall.id());
+					spans.toolCall(toolCall.id(), toolCall.name(), toolCall.arguments(),
+							(callResults != null) ? callResults.poll() : null);
 				}
 			}
 		}

@@ -181,6 +181,15 @@ class SpanEventBuilderTests {
 		return (Map<String, Object>) span.get("scope");
 	}
 
+	// The first message content on one side ("input" or "output") of an event body.
+	@SuppressWarnings("unchecked")
+	private static Map<String, Object> firstMessageContent(Map<String, Object> event, String side) {
+		Map<String, Object> body = (Map<String, Object>) event.get("body");
+		List<Map<String, Object>> messages = (List<Map<String, Object>>) ((Map<String, Object>) body.get(side))
+			.get("messages");
+		return (Map<String, Object>) messages.get(0).get("content");
+	}
+
 	@Test
 	@SuppressWarnings("unchecked")
 	void toolCallsAreEmittedAsChildToolSpansWithInputAndOutput() {
@@ -204,6 +213,18 @@ class SpanEventBuilderTests {
 		Map<String, Object> toolEvent = sessionSpans.get(3);
 		assertThat(toolEvent.get("spanId")).isEqualTo(toolSpan.get("spanId"));
 		assertThat(toolEvent.get("body").toString()).contains("{\"city\":\"Paris\"}").contains("sunny");
+	}
+
+	@Test
+	void toolCallWithoutIdIsEmittedWithAnEmptyId() {
+		List<Map<String, Object>> sessionSpans = SpanEventBuilder.agentInvocation(TRACE_ID, SESSION_ID)
+			.toolCall(null, "get_weather", "{\"city\":\"Paris\"}", "sunny")
+			.buildSessionSpans();
+
+		assertThat(attributes(sessionSpans.get(2))).containsEntry("gen_ai.tool.call.id", "");
+		assertThat(firstMessageContent(sessionSpans.get(3), "input")).containsEntry("id", "");
+		assertThat(firstMessageContent(sessionSpans.get(3), "output")).containsEntry("id", "");
+		assertThat(sessionSpans.get(3).get("body").toString()).contains("sunny");
 	}
 
 }
