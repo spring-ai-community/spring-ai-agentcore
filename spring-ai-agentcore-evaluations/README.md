@@ -76,6 +76,16 @@ public String chat(String userMessage) {
 | `spring.ai.agentcore.evaluations.pass-threshold` | Score at or above which a result counts as passing in `EvaluationEvent.allPassing()` | `0.5` |
 | `spring.ai.agentcore.evaluations.executor-pool-size` | Threads in the pool that runs asynchronous evaluations and the per-evaluator calls | `10` |
 
+## Session Id
+
+The evaluation session id is read from the request context keys `sessionId`, `conversationId` and `MemoryAdvisor.CONVERSATION_ID` (`chat_memory_conversation_id`, the key chat memory advisors use), in that order. Blank values are skipped. Without one, each evaluation gets a random session id. Pass your own id as an advisor param:
+
+```java
+chatClient.prompt().user(message).advisors(a -> a.param("sessionId", id)).call().content();
+```
+
+The session id is sent to the Evaluate API as `session.id`. It also appears in the advisor's log lines: the DEBUG line written when an evaluation completes and the ERROR line written when it fails. Chat memory conversation ids often contain a user id: AgentCore Memory conversation ids are `actorId` or `actorId:sessionId`. If that id should not leave your application, pass a separate, non-blank `sessionId`. A blank `sessionId` is skipped like a missing one, so the session id falls back to `conversationId` or the chat memory conversation id.
+
 ## Built-in Evaluators
 
 AgentCore provides several built-in evaluators:
@@ -87,7 +97,7 @@ AgentCore provides several built-in evaluators:
 
 ## Accessing Evaluation Results
 
-Results are stored in the response context. This is reliable only with `async: false`: in async mode the call returns before the evaluation finishes, so use a callback or the metrics instead.
+Results are stored in the response context. This is reliable only with `async: false`: in async mode the call returns before the evaluation finishes, so use a callback or the metrics instead. With `stream()`, the evaluation runs after the last chunk is emitted, so the results never reach the chunks, also with `async: false`; use a callback or the metrics there as well.
 
 ```java
 ChatClientResponse response = chatClient.prompt()
