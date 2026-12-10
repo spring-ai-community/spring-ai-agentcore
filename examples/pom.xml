@@ -37,6 +37,7 @@
         <module>spring-ai-identity-agentcore</module>
         <module>spring-ai-payments</module>
         <module>spring-ai-evaluations</module>
+        <module>spring-ai-gateway-auth</module>
     </modules>
 
     <!--
