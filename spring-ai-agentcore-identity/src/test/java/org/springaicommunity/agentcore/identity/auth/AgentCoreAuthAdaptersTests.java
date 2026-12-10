@@ -28,9 +28,11 @@ import org.junit.jupiter.api.Test;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthProperties.Target;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthProperties.Type;
 import reactor.core.publisher.Mono;
+import reactor.util.context.Context;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 
+import org.springframework.ai.model.tool.internal.ToolCallReactiveContextHolder;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.client.ClientHttpRequestExecution;
@@ -74,7 +76,7 @@ class AgentCoreAuthAdaptersTests {
 	void mcpCustomizerForwardsTheAuthorizationFromTheTransportContext() {
 		// the request is sent from another thread: the holder is empty there
 		McpTransportContext context = McpTransportContext
-			.create(Map.of(AgentCoreMcpRequestCustomizer.CALLER_AUTHORIZATION_KEY, "Bearer from-context"));
+			.create(Map.of(CallerAuthorizationHolder.CONTEXT_KEY, "Bearer from-context"));
 
 		HttpRequest request = this.customize(FORWARDED, "{}", context);
 
@@ -113,7 +115,7 @@ class AgentCoreAuthAdaptersTests {
 		try {
 			McpTransportContext context = captureTransportContext(new AgentCoreMcpSyncClientCustomizer(this.holder));
 
-			assertThat(context.get(AgentCoreMcpRequestCustomizer.CALLER_AUTHORIZATION_KEY)).isEqualTo("Bearer abc");
+			assertThat(context.get(CallerAuthorizationHolder.CONTEXT_KEY)).isEqualTo("Bearer abc");
 		}
 		finally {
 			this.holder.clear();
@@ -141,6 +143,19 @@ class AgentCoreAuthAdaptersTests {
 		assertThat(forwarded.getHeaders().getFirst(HttpHeaders.AUTHORIZATION)).isEqualTo("Bearer abc");
 		assertThat(other.getHeaders().containsHeader(HttpHeaders.AUTHORIZATION)).isFalse();
 		then(execution).should(times(2)).execute(any(), any());
+	}
+
+	@Test
+	void holderFindsTheHeaderInTheToolCallContextOfAStreamingRequest() {
+		// set by Spring AI's ToolCallingAdvisor while it runs the tools of a stream
+		ToolCallReactiveContextHolder.setContext(Context.of(CallerAuthorizationHolder.CONTEXT_KEY, "Bearer abc"));
+		try {
+			assertThat(this.holder.get()).isNull();
+			assertThat(this.holder.current()).isEqualTo("Bearer abc");
+		}
+		finally {
+			ToolCallReactiveContextHolder.clearContext();
+		}
 	}
 
 	@Test

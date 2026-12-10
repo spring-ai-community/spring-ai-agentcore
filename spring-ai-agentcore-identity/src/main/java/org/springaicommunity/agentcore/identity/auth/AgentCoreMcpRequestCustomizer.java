@@ -28,6 +28,7 @@ import org.reactivestreams.Publisher;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthProperties.Type;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import reactor.util.context.ContextView;
 
 /**
  * Authenticates the HTTP requests of MCP clients (Spring AI's streamable HTTP and SSE
@@ -35,20 +36,15 @@ import reactor.core.scheduler.Schedulers;
  * because resolving credentials can block.
  *
  * <p>
- * For {@link Type#BEARER_PASSTHROUGH}, the caller's {@code Authorization} header is read
- * from the {@link McpTransportContext} under {@link #CALLER_AUTHORIZATION_KEY}, which
- * {@link AgentCoreMcpSyncClientCustomizer} fills on the invoking thread, or else from the
- * {@link CallerAuthorizationHolder} of the current thread.
+ * For {@link Type#BEARER_PASSTHROUGH}, the caller's {@code Authorization} header is read,
+ * under {@link CallerAuthorizationHolder#CONTEXT_KEY}, from the
+ * {@link McpTransportContext} that {@link AgentCoreMcpSyncClientCustomizer} fills for
+ * synchronous clients, else from the Reactor context of the request (asynchronous clients
+ * in a streaming invocation), else from {@link CallerAuthorizationHolder#current()}.
  *
  * @author Andrei Shakirin
  */
 public class AgentCoreMcpRequestCustomizer implements McpAsyncHttpClientRequestCustomizer {
-
-	/**
-	 * Key of the caller's {@code Authorization} header in the
-	 * {@link McpTransportContext}.
-	 */
-	public static final String CALLER_AUTHORIZATION_KEY = "org.springaicommunity.agentcore.identity.callerAuthorization";
 
 	private final AgentCoreRequestAuthenticator authenticator;
 
@@ -69,8 +65,8 @@ public class AgentCoreMcpRequestCustomizer implements McpAsyncHttpClientRequestC
 		}
 		// the transport sends the body as UTF-8 (BodyPublishers.ofString)
 		byte[] bytes = (body != null) ? body.getBytes(StandardCharsets.UTF_8) : null;
-		Mono<Map<String, String>> headers = Mono
-			.fromCallable(() -> this.authenticator.headers(method, endpoint, bytes, () -> this.caller(context)));
+		Mono<Map<String, String>> headers = Mono.deferContextual((reactorContext) -> Mono.fromCallable(
+				() -> this.authenticator.headers(method, endpoint, bytes, () -> this.caller(context, reactorContext))));
 		if (type == Type.SIGV4) {
 			headers = headers.subscribeOn(Schedulers.boundedElastic());
 		}
@@ -80,12 +76,15 @@ public class AgentCoreMcpRequestCustomizer implements McpAsyncHttpClientRequestC
 		});
 	}
 
-	private @Nullable String caller(@Nullable McpTransportContext context) {
-		Object authorization = (context != null) ? context.get(CALLER_AUTHORIZATION_KEY) : null;
+	private @Nullable String caller(@Nullable McpTransportContext context, ContextView reactorContext) {
+		Object authorization = (context != null) ? context.get(CallerAuthorizationHolder.CONTEXT_KEY) : null;
+		if (authorization == null) {
+			authorization = reactorContext.getOrDefault(CallerAuthorizationHolder.CONTEXT_KEY, null);
+		}
 		if (authorization instanceof String value) {
 			return value;
 		}
-		return (this.holder != null) ? this.holder.get() : null;
+		return (this.holder != null) ? this.holder.current() : null;
 	}
 
 }

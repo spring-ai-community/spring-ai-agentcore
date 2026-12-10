@@ -25,8 +25,9 @@ import org.springframework.ai.mcp.customizer.McpClientCustomizer;
 
 /**
  * Makes synchronous MCP clients capture the caller's {@code Authorization} header on the
- * thread that calls them, so {@link AgentCoreMcpRequestCustomizer} can forward it from
- * the thread that sends the request.
+ * thread that calls them ({@link CallerAuthorizationHolder#current()}), so
+ * {@link AgentCoreMcpRequestCustomizer} can forward it from the thread that sends the
+ * request.
  *
  * <p>
  * It sets the client's transport context provider, which replaces any provider set
@@ -45,10 +46,9 @@ public class AgentCoreMcpSyncClientCustomizer implements McpClientCustomizer<Mcp
 	@Override
 	public void customize(String name, McpClient.SyncSpec spec) {
 		spec.transportContextProvider(() -> {
-			String authorization = this.holder.get();
+			String authorization = this.holder.current();
 			return (authorization != null)
-					? McpTransportContext
-						.create(Map.of(AgentCoreMcpRequestCustomizer.CALLER_AUTHORIZATION_KEY, authorization))
+					? McpTransportContext.create(Map.of(CallerAuthorizationHolder.CONTEXT_KEY, authorization))
 					: McpTransportContext.EMPTY;
 		});
 	}

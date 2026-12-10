@@ -24,6 +24,7 @@ import org.springaicommunity.agentcore.identity.auth.AgentCoreMcpRequestCustomiz
 import org.springaicommunity.agentcore.identity.auth.AgentCoreMcpSyncClientCustomizer;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreRequestAuthenticator;
 import org.springaicommunity.agentcore.identity.auth.CallerAuthorizationCallback;
+import org.springaicommunity.agentcore.identity.auth.CallerAuthorizationContextPropagationCallback;
 import org.springaicommunity.agentcore.identity.auth.CallerAuthorizationHolder;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
@@ -71,6 +72,14 @@ public class AgentCoreAuthAutoConfiguration {
 		@ConditionalOnMissingBean
 		CallerAuthorizationCallback callerAuthorizationCallback(CallerAuthorizationHolder holder) {
 			return new CallerAuthorizationCallback(holder);
+		}
+
+		@Bean
+		@ConditionalOnClass(name = "reactor.core.publisher.Flux")
+		@ConditionalOnMissingBean
+		CallerAuthorizationContextPropagationCallback callerAuthorizationContextPropagationCallback(
+				CallerAuthorizationHolder holder) {
+			return new CallerAuthorizationContextPropagationCallback(holder);
 		}
 
 	}

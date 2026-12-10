@@ -50,7 +50,7 @@ public class AgentCoreAuthClientHttpRequestInterceptor implements ClientHttpRequ
 			throws IOException {
 		this.authenticator
 			.headers(request.getMethod().name(), request.getURI(), body,
-					() -> (this.holder != null) ? this.holder.get() : null)
+					() -> (this.holder != null) ? this.holder.current() : null)
 			.forEach(request.getHeaders()::set);
 		return execution.execute(request, body);
 	}

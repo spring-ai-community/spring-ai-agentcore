@@ -24,6 +24,7 @@ import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthProperties.Typ
 import org.springaicommunity.agentcore.identity.auth.AgentCoreMcpRequestCustomizer;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreRequestAuthenticator;
 import org.springaicommunity.agentcore.identity.auth.CallerAuthorizationCallback;
+import org.springaicommunity.agentcore.identity.auth.CallerAuthorizationContextPropagationCallback;
 
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -51,6 +52,7 @@ class AgentCoreAuthAutoConfigurationTests {
 				assertThat(context).hasSingleBean(AgentCoreMcpRequestCustomizer.class)
 					.hasSingleBean(AgentCoreAuthClientHttpRequestInterceptor.class)
 					.hasSingleBean(CallerAuthorizationCallback.class)
+					.hasSingleBean(CallerAuthorizationContextPropagationCallback.class)
 					.hasBean("agentCoreMcpSyncClientCustomizer");
 			});
 	}
