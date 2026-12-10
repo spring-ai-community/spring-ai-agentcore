@@ -39,14 +39,23 @@ public class GatewayAgent {
 		this.gatewayTools = gatewayTools;
 	}
 
+	/**
+	 * Answers the prompt, as one response or, with {@code "stream": true}, as a stream of
+	 * server-sent events. A stream calls the Gateway tools after this method has returned.
+	 * @param request the prompt and whether to stream the answer
+	 * @return the answer, a {@code String} or a {@code Flux<String>}
+	 */
 	@AgentCoreInvocation
-	public String invoke(PromptRequest request) {
-		// tools are listed on the first invocation, on its thread: with JWT pass-through
-		// the Gateway accepts only a caller's token
-		return this.chatClient.prompt().user(request.prompt()).toolCallbacks(this.gatewayTools).call().content();
+	public Object invoke(PromptRequest request) {
+		// tools are listed on the first invocation: with JWT pass-through the Gateway
+		// accepts only a caller's token
+		ChatClient.ChatClientRequestSpec prompt = this.chatClient.prompt()
+			.user(request.prompt())
+			.toolCallbacks(this.gatewayTools);
+		return request.stream() ? prompt.stream().content() : prompt.call().content();
 	}
 
-	public record PromptRequest(String prompt) {
+	public record PromptRequest(String prompt, boolean stream) {
 	}
 
 }

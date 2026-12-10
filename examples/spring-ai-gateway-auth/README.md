@@ -36,9 +36,14 @@ terraform apply                                     # Gateways, Cognito, Lambda,
 ```bash
 ./invoke-iam.sh "What is the weather in Paris?"   # AWS CLI, SigV4
 ./invoke-jwt.sh "What is the weather in Berlin?"  # creates a Cognito user, sends its access token
+
+# the same, streamed as server-sent events: the tools are called after the
+# invocation method has returned
+STREAM=true ./invoke-iam.sh "What is the weather in Paris?"
+STREAM=true ./invoke-jwt.sh "What is the weather in Berlin?"
 ```
 
-Both answer with the Lambda's forecast (sunny, 21°C). Without a token, the JWT Runtime answers `401`.
+All answer with the Lambda's forecast (sunny, 21°C). Without a token, the JWT Runtime answers `401`.
 
 ## Run locally
 

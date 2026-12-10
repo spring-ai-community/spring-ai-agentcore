@@ -5,6 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 PROMPT="${1:-What is the weather in Paris?}"
+STREAM="${STREAM:-false}"   # STREAM=true streams the answer as server-sent events
+ACCEPT=$([ "$STREAM" = true ] && echo text/event-stream || echo application/json)
 USERNAME="${USERNAME:-demo-user}"
 PASSWORD="${PASSWORD:-DemoPassword1}"
 ARN=$(terraform output -raw jwt_agent_runtime_arn)
@@ -28,6 +30,7 @@ ENCODED_ARN=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys
 curl -sS -X POST "https://bedrock-agentcore.$REGION.amazonaws.com/runtimes/$ENCODED_ARN/invocations?qualifier=DEFAULT" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
+  -H "Accept: $ACCEPT" \
   -H "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id: $SESSION" \
-  -d "$(printf '{"prompt":"%s"}' "$PROMPT")"
+  -d "$(printf '{"prompt":"%s","stream":%s}' "$PROMPT" "$STREAM")"
 echo
