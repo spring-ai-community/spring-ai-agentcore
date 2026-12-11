@@ -75,6 +75,8 @@ class AgentCoreLongTermMemoryAutoConfigurationTests {
 
 	private static final String MEMORY_ID_PROP = "agentcore.memory.memory-id=test-memory";
 
+	private static final String CHAT_MEMORY_PROP = "agentcore.memory.chat-memory.enabled=true";
+
 	private static final String SEMANTIC_STRATEGY_PROP = "agentcore.memory.long-term.semantic.strategy-id=semantic-123";
 
 	private static final String ADVISOR_PREFIX = "AgentCoreLongTermMemoryAdvisor-";
@@ -605,7 +607,7 @@ class AgentCoreLongTermMemoryAutoConfigurationTests {
 		// The ChatClient registers its ToolCallingAdvisor at HIGHEST_PRECEDENCE + 300;
 		// MessageChatMemoryAdvisorToolLoopTests shows why the STM advisor must run first.
 		this.contextRunner.withUserConfiguration(MockClientConfiguration.class)
-			.withPropertyValues(MEMORY_ID_PROP, SEMANTIC_STRATEGY_PROP)
+			.withPropertyValues(MEMORY_ID_PROP, SEMANTIC_STRATEGY_PROP, CHAT_MEMORY_PROP)
 			.run((context) -> assertThat(context.getBean(AgentCoreMemory.class).shortTermMemoryAdvisor.getOrder())
 				.isLessThan(Ordered.HIGHEST_PRECEDENCE + 300));
 	}
@@ -613,15 +615,16 @@ class AgentCoreLongTermMemoryAutoConfigurationTests {
 	// ==================== Coexistence with Session API auto-config ====================
 
 	@Test
-	@DisplayName("Legacy ChatMemory beans and Session API beans coexist when both stacks are enabled")
+	@DisplayName("Legacy ChatMemory beans and Session API beans coexist when ChatMemory is enabled")
 	void legacyBeansCoexistWithSessionEnabled() {
 		new ApplicationContextRunner()
 			.withConfiguration(AutoConfigurations.of(AgentCoreShortTermMemoryRepositoryAutoConfiguration.class,
 					AgentCoreLongTermMemoryAutoConfiguration.class, AgentCoreSessionRepositoryAutoConfiguration.class,
 					AgentCoreSessionMissingDepDiagnostics.class))
 			.withUserConfiguration(MockClientConfiguration.class)
-			.withPropertyValues(MEMORY_ID_PROP, SEMANTIC_STRATEGY_PROP, "agentcore.memory.session.enabled=true")
+			.withPropertyValues(MEMORY_ID_PROP, SEMANTIC_STRATEGY_PROP, CHAT_MEMORY_PROP)
 			.run((context) -> {
+				assertThat(context).hasSingleBean(AgentCoreSessionMemory.class);
 				assertThat(context).hasSingleBean(ChatMemoryRepository.class);
 				assertThat(context).hasSingleBean(ChatMemory.class);
 				assertThat(context).hasSingleBean(AgentCoreMemory.class);
@@ -631,19 +634,22 @@ class AgentCoreLongTermMemoryAutoConfigurationTests {
 	}
 
 	@Test
-	@DisplayName("Session API beans resolve alongside legacy beans when both stacks are enabled")
-	void sessionBeansCoexistWithLegacyEnabled() {
+	@DisplayName("Only the Session API stack is created by default")
+	void onlySessionStackByDefault() {
 		new ApplicationContextRunner()
 			.withConfiguration(AutoConfigurations.of(AgentCoreShortTermMemoryRepositoryAutoConfiguration.class,
 					AgentCoreLongTermMemoryAutoConfiguration.class, AgentCoreSessionRepositoryAutoConfiguration.class,
 					AgentCoreSessionMissingDepDiagnostics.class))
 			.withUserConfiguration(MockClientConfiguration.class)
-			.withPropertyValues(MEMORY_ID_PROP, SEMANTIC_STRATEGY_PROP, "agentcore.memory.session.enabled=true")
+			.withPropertyValues(MEMORY_ID_PROP, SEMANTIC_STRATEGY_PROP)
 			.run((context) -> {
 				assertThat(context).hasSingleBean(AgentCoreSessionRepository.class);
 				assertThat(context).hasSingleBean(DefaultSessionService.class);
 				assertThat(context).hasSingleBean(SessionMemoryAdvisor.class);
-				assertThat(context).hasSingleBean(AgentCoreSessionMemory.class);
+				assertThat(context.getBean(AgentCoreSessionMemory.class).longTermMemoryAdvisors).hasSize(1);
+				assertThat(context).doesNotHaveBean(ChatMemoryRepository.class);
+				assertThat(context).doesNotHaveBean(ChatMemory.class);
+				assertThat(context).doesNotHaveBean(AgentCoreMemory.class);
 			});
 	}
 

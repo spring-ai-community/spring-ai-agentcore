@@ -43,7 +43,8 @@ import static org.mockito.Mockito.mock;
 class AgentCoreShortTermMemoryAutoConfigurationTests {
 
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
-		.withConfiguration(AutoConfigurations.of(AgentCoreShortTermMemoryRepositoryAutoConfiguration.class));
+		.withConfiguration(AutoConfigurations.of(AgentCoreShortTermMemoryRepositoryAutoConfiguration.class))
+		.withPropertyValues("agentcore.memory.chat-memory.enabled=true");
 
 	@Test
 	@DisabledIfEnvironmentVariable(named = "AGENTCORE_MEMORY_MEMORY_ID", matches = ".+",
@@ -163,6 +164,19 @@ class AgentCoreShortTermMemoryAutoConfigurationTests {
 				assertThat(output.getOut()).doesNotContain("'agentcore.memory.ignore-unknown-roles' is deprecated");
 				// And no #109 warning, since the property was not explicitly set.
 				assertThat(output.getOut()).doesNotContain("'ignore-unknown-roles' is deprecated");
+			});
+	}
+
+	@Test
+	@DisplayName("Should create only the client when the ChatMemory stack is not enabled")
+	void shouldNotCreateRepositoryWithoutChatMemoryEnabled() {
+		new ApplicationContextRunner()
+			.withConfiguration(AutoConfigurations.of(AgentCoreShortTermMemoryRepositoryAutoConfiguration.class))
+			.withUserConfiguration(MockClientConfiguration.class)
+			.withPropertyValues("agentcore.memory.memory-id=test-memory")
+			.run((context) -> {
+				assertThat(context).hasSingleBean(BedrockAgentCoreClient.class);
+				assertThat(context).doesNotHaveBean(AgentCoreShortTermMemoryRepository.class);
 			});
 	}
 

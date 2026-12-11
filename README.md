@@ -71,14 +71,14 @@ Create an agent with memory, browser, and code interpreter:
 public class MyAgent {
 
     private final ChatClient chatClient;
-    private final AgentCoreMemory agentCoreMemory;
+    private final AgentCoreSessionMemory memory;
 
     public MyAgent(
             ChatClient.Builder builder,
-            AgentCoreMemory agentCoreMemory,
+            AgentCoreSessionMemory memory,
             @Qualifier("browserToolCallbackProvider") ToolCallbackProvider browserTools,
             @Qualifier("codeInterpreterToolCallbackProvider") ToolCallbackProvider codeInterpreterTools) {
-        this.agentCoreMemory = agentCoreMemory;
+        this.memory = memory;
         this.chatClient = builder
                 .defaultToolCallbacks(browserTools, codeInterpreterTools)
                 .build();
@@ -90,8 +90,8 @@ public class MyAgent {
 
         return chatClient.prompt()
                 .user(request.prompt())
-                .advisors(agentCoreMemory.advisors)
-                .advisors(a -> a.param(ChatMemory.CONVERSATION_ID,
+                .advisors(memory.advisors)
+                .advisors(a -> a.param(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY,
                         AgentCoreMemoryConversationIdParser.of("user", sessionId)))
                 .stream()
                 .content();
@@ -103,8 +103,8 @@ record PromptRequest(String prompt) {}
 
 This gives you a production-ready agent with streaming, conversation memory, web browsing, and code execution — deployed to AgentCore Runtime or standalone.
 
-> For the new Spring AI Session API path (opt-in), see the "Session API" section of
-> the [memory module README](spring-ai-agentcore-memory/README.md#session-api-spring-ai-session-incubating).
+> Memory uses the Spring AI Session API. The ChatMemory API, deprecated in Spring AI 2.1,
+> is still available on request; see the [memory module README](spring-ai-agentcore-memory/README.md#session-api-spring-ai-session).
 
 ## Deployment
 

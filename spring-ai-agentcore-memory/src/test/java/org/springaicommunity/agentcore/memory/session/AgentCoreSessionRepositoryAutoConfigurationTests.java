@@ -52,9 +52,20 @@ class AgentCoreSessionRepositoryAutoConfigurationTests {
 	@Test
 	@DisabledIfEnvironmentVariable(named = "AGENTCORE_MEMORY_MEMORY_ID", matches = ".+",
 			disabledReason = "Env var AGENTCORE_MEMORY_MEMORY_ID is set")
-	void noSessionBeansWhenEnabledUnset() {
+	void sessionBeansByDefault() {
 		this.contextRunner.withUserConfiguration(MockClientConfiguration.class)
 			.withPropertyValues("agentcore.memory.memory-id=test-memory")
+			.run((context) -> {
+				assertThat(context).hasSingleBean(AgentCoreSessionRepository.class);
+				assertThat(context).hasSingleBean(SessionService.class);
+				assertThat(context).hasSingleBean(SessionMemoryAdvisor.class);
+			});
+	}
+
+	@Test
+	void noSessionBeansWhenDisabled() {
+		this.contextRunner.withUserConfiguration(MockClientConfiguration.class)
+			.withPropertyValues("agentcore.memory.memory-id=test-memory", "agentcore.memory.session.enabled=false")
 			.run((context) -> {
 				assertThat(context).doesNotHaveBean(AgentCoreSessionRepository.class);
 				assertThat(context).doesNotHaveBean(SessionService.class);
@@ -203,7 +214,7 @@ class AgentCoreSessionRepositoryAutoConfigurationTests {
 	void filteredClassLoaderMissingDepDiagnosticLogsWarning(CapturedOutput output) {
 		this.contextRunner.withUserConfiguration(MockClientConfiguration.class)
 			.withClassLoader(new FilteredClassLoader(SessionRepository.class))
-			.withPropertyValues("agentcore.memory.memory-id=test-memory", "agentcore.memory.session.enabled=true")
+			.withPropertyValues("agentcore.memory.memory-id=test-memory")
 			.run((context) -> {
 				assertThat(context).hasNotFailed();
 				assertThat(output.getOut()).contains("org.springframework.ai:spring-ai-session is not on the classpath")

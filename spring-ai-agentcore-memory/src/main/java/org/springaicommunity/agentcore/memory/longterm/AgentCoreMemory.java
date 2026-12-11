@@ -33,14 +33,19 @@ import org.springframework.ai.chat.client.advisor.api.Advisor;
  * shape.
  *
  * @author Spring AI Community
+ * @deprecated since 2.5.0, for removal in 3.0.0, with the {@code ChatMemory} API of
+ * Spring AI. Use
+ * {@link org.springaicommunity.agentcore.memory.session.AgentCoreSessionMemory} of the
+ * Session API stack, the default.
  */
+@Deprecated(since = "2.5.0", forRemoval = true)
 public class AgentCoreMemory {
 
 	/**
 	 * Combined short-term memory advisor backed by the chat memory repository.
 	 * @deprecated since 2.2.0, for removal in 3.0.0. Prefer
 	 * {@link org.springaicommunity.agentcore.memory.session.AgentCoreSessionMemory#shortTermMemoryAdvisor}
-	 * exposed via {@code agentcore.memory.session.enabled=true}. See issue #152.
+	 * of the Session API stack, the default. See issue #152.
 	 */
 	@Deprecated(since = "2.2.0", forRemoval = true)
 	public final MessageChatMemoryAdvisor shortTermMemoryAdvisor;

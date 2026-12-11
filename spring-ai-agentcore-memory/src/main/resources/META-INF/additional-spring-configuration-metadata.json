@@ -50,10 +50,20 @@
       }
     },
     {
+      "name": "agentcore.memory.chat-memory.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Create the ChatMemory stack (AgentCoreShortTermMemoryRepository and, with a long-term memory strategy, chatMemoryRepository, chatMemory and AgentCoreMemory). Spring AI 2.1 deprecates its ChatMemory API for removal in 3.0; use the Session API stack, the default, instead.",
+      "defaultValue": false,
+      "deprecation": {
+        "level": "warning",
+        "reason": "The ChatMemory stack is scheduled for removal in 3.0.0 together with the ChatMemory API of Spring AI. Use the Session API stack. See https://github.com/spring-ai-community/spring-ai-agentcore/issues/152."
+      }
+    },
+    {
       "name": "agentcore.memory.session.enabled",
       "type": "java.lang.Boolean",
-      "description": "Enable the Spring AI Session API bean stack (AgentCoreSessionRepository, DefaultSessionService, SessionMemoryAdvisor). When false (default) only the legacy ChatMemory stack is auto-configured. REQUIRES the optional dependencies 'org.springframework.ai:spring-ai-session' and 'org.springframework.ai:spring-ai-session-advisor' (Spring AI 2.1) on the classpath; without them, no session beans are created and a startup WARN is logged. See https://github.com/spring-ai-community/spring-ai-agentcore/issues/152.",
-      "defaultValue": false
+      "description": "Enable the Spring AI Session API bean stack (AgentCoreSessionRepository, DefaultSessionService, SessionMemoryAdvisor, AgentCoreSessionMemory), the default short-term memory stack. Requires agentcore.memory.memory-id and 'org.springframework.ai:spring-ai-session' and 'org.springframework.ai:spring-ai-session-advisor' (Spring AI 2.1), dependencies of this module; without them, no session beans are created and a startup WARN is logged. See https://github.com/spring-ai-community/spring-ai-agentcore/issues/152.",
+      "defaultValue": true
     },
     {
       "name": "agentcore.memory.session.total-events-limit",

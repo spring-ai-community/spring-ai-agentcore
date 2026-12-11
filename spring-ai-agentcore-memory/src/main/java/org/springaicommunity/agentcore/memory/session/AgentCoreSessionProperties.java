@@ -39,8 +39,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * {@code AgentCoreSessionRepositoryAutoConfiguration}). This is purely additive: existing
  * short-term or legacy configs keep working with the same deprecation warnings.
  *
- * @param enabled opt-in switch for the session-backed memory stack; defaults to
- * {@code false}
+ * @param enabled switch for the session-backed memory stack; defaults to {@code true}
  * @param totalEventsLimit session-scoped override for the maximum events to retrieve;
  * {@code null} falls back to short-term/legacy/default
  * @param pageSize session-scoped override for the AgentCore listEvents page size;

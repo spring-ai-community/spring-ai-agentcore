@@ -68,7 +68,8 @@ class AgentCoreMemoryPropertiesIT {
 	private static String memoryId;
 
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
-		.withConfiguration(AutoConfigurations.of(AgentCoreShortTermMemoryRepositoryAutoConfiguration.class));
+		.withConfiguration(AutoConfigurations.of(AgentCoreShortTermMemoryRepositoryAutoConfiguration.class))
+		.withPropertyValues("agentcore.memory.chat-memory.enabled=true");
 
 	@BeforeAll
 	static void createMemoryResource() {
