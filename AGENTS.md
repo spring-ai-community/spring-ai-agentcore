@@ -47,13 +47,13 @@ spring-ai-agentcore/
 
 | Class                                | Purpose |
 |--------------------------------------|---------|
-| `AgentCoreShortTermMemoryRepository` | STM - implements `ChatMemoryRepository` (`@Deprecated(since = "2.2.0", forRemoval = true)`; removal scheduled for 3.0.0) |
+| `AgentCoreShortTermMemoryRepository` | STM - implements `ChatMemoryRepository` (`@Deprecated(since = "2.2.0", forRemoval = true)`; removal scheduled for 3.0.0; only with `agentcore.memory.chat-memory.enabled=true`) |
 | `AgentCoreLongTermMemoryAdvisor`     | LTM - Spring AI advisor for prompt augmentation |
 | `AgentCoreLongTermMemoryRetriever`   | LTM - retrieves memories from AgentCore |
-| `AgentCoreMemory`                    | Combines STM + LTM advisors (ChatMemory path) |
-| `AgentCoreSessionRepository`         | Session API - implements `org.springframework.ai.session.SessionRepository` (opt-in via `agentcore.memory.session.enabled=true`) |
+| `AgentCoreMemory`                    | Combines STM + LTM advisors (deprecated ChatMemory path) |
+| `AgentCoreSessionRepository`         | Session API - implements `org.springframework.ai.session.SessionRepository` (default; off with `agentcore.memory.session.enabled=false`) |
 | `AgentCoreSessionMemory`             | Combines Session API STM + LTM advisors |
-| `AgentCoreSessionMissingDepDiagnostics` | Startup WARN when `agentcore.memory.session.enabled=true` but the session artifact is missing |
+| `AgentCoreSessionMissingDepDiagnostics` | Startup WARN when the Session API stack is enabled but a session artifact is excluded |
 
 ## Build & Test
 

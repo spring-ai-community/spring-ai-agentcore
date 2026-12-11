@@ -21,6 +21,7 @@ import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springaicommunity.agentcore.memory.AgentCoreMemoryProperties;
 
 import org.springframework.beans.factory.BeanClassLoaderAware;
 import org.springframework.beans.factory.InitializingBean;
@@ -29,17 +30,20 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.util.ClassUtils;
 
 /**
- * Startup diagnostic that emits a WARN when the operator has opted into the Session API
- * stack ({@code agentcore.memory.session.enabled=true}) but
- * {@code org.springframework.ai:spring-ai-session} or
- * {@code org.springframework.ai:spring-ai-session-advisor} is not on the classpath.
- * Prevents the silent no-op that would otherwise result from {@code @ConditionalOnClass}
- * on the main session auto-config. See issue #152 (finding I6).
+ * Startup diagnostic that emits a WARN when memory is configured
+ * ({@code agentcore.memory.memory-id}) with the Session API stack enabled (the default)
+ * but {@code org.springframework.ai:spring-ai-session} or
+ * {@code org.springframework.ai:spring-ai-session-advisor} is not on the classpath, for
+ * example because the application excluded them. Prevents the silent no-op that would
+ * otherwise result from {@code @ConditionalOnClass} on the main session auto-config. See
+ * issue #152 (finding I6).
  *
  * @author Spring AI Community
  */
 @AutoConfiguration
-@ConditionalOnProperty(prefix = AgentCoreSessionProperties.CONFIG_PREFIX, name = "enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = AgentCoreMemoryProperties.CONFIG_PREFIX, name = "memory-id")
+@ConditionalOnProperty(prefix = AgentCoreSessionProperties.CONFIG_PREFIX, name = "enabled", havingValue = "true",
+		matchIfMissing = true)
 public class AgentCoreSessionMissingDepDiagnostics implements InitializingBean, BeanClassLoaderAware {
 
 	private static final Logger logger = LoggerFactory.getLogger(AgentCoreSessionMissingDepDiagnostics.class);
@@ -65,10 +69,11 @@ public class AgentCoreSessionMissingDepDiagnostics implements InitializingBean, 
 		if (missing.isEmpty()) {
 			return;
 		}
-		logger.warn("Property 'agentcore.memory.session.enabled=true' is set but {} {} not on the classpath. "
+		logger.warn("The Session API memory stack is enabled but {} {} not on the classpath. "
 				+ "No session beans (AgentCoreSessionRepository, DefaultSessionService, SessionMemoryAdvisor) "
 				+ "will be created. Add {} (versions managed by org.springframework.ai:spring-ai-bom 2.1); they "
-				+ "replace the community org.springaicommunity:spring-ai-session artifact. See "
+				+ "replace the community org.springaicommunity:spring-ai-session artifact. Or set "
+				+ "agentcore.memory.session.enabled=false. See "
 				+ "https://github.com/spring-ai-community/spring-ai-agentcore/issues/152",
 				String.join(" and ", missing), (missing.size() == 1) ? "is" : "are", String.join(" and ", missing));
 	}

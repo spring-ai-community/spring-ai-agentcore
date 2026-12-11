@@ -19,11 +19,11 @@ import org.springaicommunity.agentcore.annotation.AgentCoreInvocation;
 import org.springaicommunity.agentcore.context.AgentCoreContext;
 import org.springaicommunity.agentcore.context.AgentCoreHeaders;
 import org.springaicommunity.agentcore.memory.AgentCoreMemoryConversationIdParser;
+import org.springaicommunity.agentcore.memory.session.AgentCoreSessionRepositoryAutoConfiguration;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
-import org.springframework.ai.chat.memory.ChatMemory;
-import org.springframework.ai.chat.memory.ChatMemoryRepository;
-import org.springframework.ai.chat.memory.MessageWindowChatMemory;
+import org.springframework.ai.session.EventFilter;
+import org.springframework.ai.session.SessionService;
+import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -36,21 +36,25 @@ public class ExtendedChatController {
 	private static final String ANONYMOUS_USER = "ANONYMOUS_USER";
 
 	private final ChatClient chatClient;
-	private final ChatMemory chatMemory;
+	private final SessionService sessionService;
 	private final JwtUtil jwtUtil;
 
 	public ExtendedChatController(ChatClient.Builder chatClientBuilder, 
-								  ChatMemoryRepository memoryRepository,
+								  SessionService sessionService,
 								  JwtUtil jwtUtil) {
 		this.jwtUtil = jwtUtil;
-		this.chatMemory = MessageWindowChatMemory.builder()
-				.chatMemoryRepository(memoryRepository)
-				.maxMessages(10)
+		this.sessionService = sessionService;
+
+		// Sends the last 10 events of the session to the model, extended to the start
+		// of their turn.
+		SessionMemoryAdvisor sessionMemoryAdvisor = SessionMemoryAdvisor.builder(sessionService)
+				.order(AgentCoreSessionRepositoryAutoConfiguration.SESSION_MEMORY_ADVISOR_ORDER)
+				.eventFilter(EventFilter.lastN(10))
 				.build();
 		
 		this.chatClient = chatClientBuilder
 				.defaultTools(new DateTimeTools())
-				.defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build())
+				.defaultAdvisors(sessionMemoryAdvisor)
 				.build();
 	}
 
@@ -81,7 +85,7 @@ public class ExtendedChatController {
 
 			String response = chatClient.prompt()
 				.user(message)
-				.advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationId))
+				.advisors(a -> a.param(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, conversationId))
 				.call()
 				.content();
 
@@ -90,7 +94,7 @@ public class ExtendedChatController {
 				"userId", userId,
 				"sessionId", sessionId,
 				"conversationId", conversationId,
-				"messageCount", chatMemory.get(conversationId).size()
+				"messageCount", sessionService.getMessages(conversationId).size()
 			);
 			
 		} catch (Exception e) {

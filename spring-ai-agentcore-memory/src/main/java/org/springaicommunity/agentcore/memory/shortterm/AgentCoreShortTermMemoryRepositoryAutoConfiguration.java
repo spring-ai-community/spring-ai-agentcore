@@ -28,9 +28,28 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
+/**
+ * Auto-configuration for the AgentCore client and, on request, the deprecated
+ * {@code ChatMemory} stack.
+ *
+ * <p>
+ * The {@link BedrockAgentCoreClient} is created whenever
+ * {@code agentcore.memory.memory-id} is set. The
+ * {@link AgentCoreShortTermMemoryRepository} is only created with
+ * {@code agentcore.memory.chat-memory.enabled=true}: Spring AI 2.1 deprecates the
+ * {@code ChatMemory} API for removal in 3.0, and the Session API stack is the default.
+ *
+ * @author Andrei Shakirin
+ */
 @AutoConfiguration
 @EnableConfigurationProperties({ AgentCoreMemoryProperties.class, AgentCoreShortTermMemoryProperties.class })
 public class AgentCoreShortTermMemoryRepositoryAutoConfiguration {
+
+	/**
+	 * Prefix of the opt-in switch for the deprecated {@code ChatMemory} stack:
+	 * {@code agentcore.memory.chat-memory.enabled=true}.
+	 */
+	public static final String CHAT_MEMORY_PREFIX = "agentcore.memory.chat-memory";
 
 	private static final Logger logger = LoggerFactory
 		.getLogger(AgentCoreShortTermMemoryRepositoryAutoConfiguration.class);
@@ -46,6 +65,7 @@ public class AgentCoreShortTermMemoryRepositoryAutoConfiguration {
 	@Bean
 	@ConditionalOnMissingBean
 	@ConditionalOnProperty(prefix = AgentCoreMemoryProperties.CONFIG_PREFIX, name = "memory-id")
+	@ConditionalOnProperty(prefix = CHAT_MEMORY_PREFIX, name = "enabled", havingValue = "true")
 	AgentCoreShortTermMemoryRepository memoryRepository(AgentCoreMemoryProperties memory,
 			AgentCoreShortTermMemoryProperties shortTerm, BedrockAgentCoreClient client) {
 		logger.info("Creating AgentCoreShortTermMemoryRepository bean with memoryId: {}", memory.memoryId());

@@ -19,11 +19,11 @@ import java.util.Comparator;
 import java.util.List;
 
 import org.springaicommunity.agentcore.memory.longterm.AgentCoreLongTermMemoryAdvisor;
-import org.springaicommunity.agentcore.memory.longterm.AgentCoreMemory;
-import org.springaicommunity.agentcore.memory.shortterm.AgentCoreShortTermMemoryRepository;
+import org.springaicommunity.agentcore.memory.session.AgentCoreSessionMemory;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.session.SessionService;
+import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -33,34 +33,42 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class ChatController {
 
-	private static final String CONVERSATION_ID = "testActor:testSession";
+	/**
+	 * Session id passed via {@link SessionMemoryAdvisor#SESSION_ID_CONTEXT_KEY}, in the
+	 * {@code "userId:sessionSuffix"} format: {@code "testActor"} is the user id (the
+	 * AgentCore actor) and {@code "testSession"} the session.
+	 *
+	 * <p>
+	 * <strong>Security.</strong> This example hardcodes the id for brevity. In a real
+	 * application, build the user id from the authenticated principal, never from
+	 * unvalidated request input: a caller who controls the session id chooses whose
+	 * memory they read.
+	 */
+	private static final String SESSION_ID = "testActor:testSession";
 
-	private final ChatClient shortTermChatClient;
+	private final ChatClient chatClient;
 
-	private final ChatClient longTermChatClient;
+	private final AgentCoreSessionMemory sessionMemory;
 
-	private final ChatMemory chatMemory;
+	private final SessionService sessionService;
 
-	private final AgentCoreMemory agentCoreMemory;
-
-	public ChatController(ChatClient.Builder chatClientBuilder, AgentCoreMemory agentCoreMemory, ChatMemory chatMemory,
-			AgentCoreShortTermMemoryRepository memoryRepository) {
-		this.agentCoreMemory = agentCoreMemory;
-		this.chatMemory = chatMemory;
-		this.shortTermChatClient = chatClientBuilder.build();
-		this.longTermChatClient = chatClientBuilder.build();
+	public ChatController(ChatClient.Builder chatClientBuilder, AgentCoreSessionMemory sessionMemory,
+			SessionService sessionService) {
+		this.sessionMemory = sessionMemory;
+		this.sessionService = sessionService;
+		this.chatClient = chatClientBuilder.build();
 
 		// NOTE: the short-term memory events are cleared on startup so the example
 		// always runs from a clean initial state.
-		memoryRepository.deleteByConversationId(CONVERSATION_ID);
+		sessionService.delete(SESSION_ID);
 	}
 
 	@PostMapping("/api/short")
 	public ChatResponse shortChat(@RequestBody ChatRequest request) {
-		String response = this.shortTermChatClient.prompt()
+		String response = this.chatClient.prompt()
 			.user(request.message())
-			.advisors(this.agentCoreMemory.shortTermMemoryAdvisor)
-			.advisors(a -> a.param(ChatMemory.CONVERSATION_ID, CONVERSATION_ID))
+			.advisors(this.sessionMemory.shortTermMemoryAdvisor)
+			.advisors(a -> a.param(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, SESSION_ID))
 			.call()
 			.content();
 
@@ -69,10 +77,10 @@ public class ChatController {
 
 	@PostMapping("/api/long")
 	public ChatResponse longChat(@RequestBody ChatRequest request) {
-		String response = this.longTermChatClient.prompt()
+		String response = this.chatClient.prompt()
 			.user(request.message())
-			.advisors(this.agentCoreMemory.advisors)
-			.advisors(a -> a.param(ChatMemory.CONVERSATION_ID, CONVERSATION_ID))
+			.advisors(this.sessionMemory.advisors)
+			.advisors(a -> a.param(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, SESSION_ID))
 			.call()
 			.content();
 
@@ -81,12 +89,12 @@ public class ChatController {
 
 	@GetMapping("/api/history")
 	public List<Message> getHistory() {
-		return this.chatMemory.get(CONVERSATION_ID);
+		return this.sessionService.getMessages(SESSION_ID);
 	}
 
 	@DeleteMapping("/api/history")
 	public void clearHistory() {
-		this.chatMemory.clear(CONVERSATION_ID);
+		this.sessionService.delete(SESSION_ID);
 	}
 
 	/**
@@ -98,7 +106,7 @@ public class ChatController {
 	 */
 	@GetMapping("/api/ltm/strategies")
 	public List<StrategyInfo> getLtmStrategies() {
-		return this.agentCoreMemory.longTermMemoryAdvisors.stream()
+		return this.sessionMemory.longTermMemoryAdvisors.stream()
 			.sorted(Comparator.comparingInt(AgentCoreLongTermMemoryAdvisor::getOrder))
 			.map(a -> new StrategyInfo(a.getName(), a.getOrder()))
 			.toList();

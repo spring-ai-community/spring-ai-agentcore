@@ -42,14 +42,16 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.core.Ordered;
 
 /**
- * Auto-configuration for the Spring AI Session API bean stack backed by AgentCore. Only
- * enabled when {@code agentcore.memory.session.enabled=true}, the session artifact is on
- * the classpath, the {@code BedrockAgentCoreClient} bean is present (produced by the
- * short-term memory auto-config), and {@code agentcore.memory.memory-id} is set.
+ * Auto-configuration for the Spring AI Session API bean stack backed by AgentCore, the
+ * default short-term memory stack. Enabled when {@code agentcore.memory.memory-id} is
+ * set, the session artifacts are on the classpath and the {@code BedrockAgentCoreClient}
+ * bean is present (produced by the short-term memory auto-config), unless
+ * {@code agentcore.memory.session.enabled=false}.
  *
  * <p>
- * Sits alongside the ChatMemory-based stack. Consumers on the ChatMemory path see no
- * behavior change. See section 4.1 of the migration spec and issue #152.
+ * The deprecated ChatMemory-based stack is only created with
+ * {@code agentcore.memory.chat-memory.enabled=true}; both stacks can coexist. See issue
+ * #152.
  *
  * @author Spring AI Community
  */
@@ -57,7 +59,8 @@ import org.springframework.core.Ordered;
 @ConditionalOnClass({ SessionRepository.class, SessionMemoryAdvisor.class })
 @ConditionalOnBean(BedrockAgentCoreClient.class)
 @ConditionalOnProperty(prefix = AgentCoreMemoryProperties.CONFIG_PREFIX, name = "memory-id")
-@ConditionalOnProperty(prefix = AgentCoreSessionProperties.CONFIG_PREFIX, name = "enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = AgentCoreSessionProperties.CONFIG_PREFIX, name = "enabled", havingValue = "true",
+		matchIfMissing = true)
 @EnableConfigurationProperties({ AgentCoreMemoryProperties.class, AgentCoreShortTermMemoryProperties.class,
 		AgentCoreSessionProperties.class })
 public class AgentCoreSessionRepositoryAutoConfiguration {

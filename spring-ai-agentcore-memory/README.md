@@ -1,57 +1,41 @@
 # Spring AI AgentCore Memory
 
-Spring AI ChatMemory integration with Amazon AgentCore Memory service.
+Spring AI memory integration with Amazon AgentCore Memory service: short-term memory through the Spring AI Session API, long-term memory through advisors.
 
 For quick start and usage examples, see the [main README](../README.md#agentcore-memory).
 
 ## Features
 
-- **Spring AI Integration**: Implements `ChatMemoryRepository` interface
 - **Auto-configuration**: Zero-configuration setup with Spring Boot
-- **Short-Term Memory**: Conversation history with `MessageWindowChatMemory`
+- **Short-Term Memory**: Conversation history through the Spring AI Session API (`SessionRepository`, `SessionMemoryAdvisor`)
 - **Long-Term Memory**: 4 consolidation strategies (Semantic, User Preference, Summary, Episodic)
-- **Session API (incubating)**: Optional Spring AI Session API bean stack (opt-in via `agentcore.memory.session.enabled=true`)
+- **ChatMemory (deprecated)**: The `ChatMemoryRepository` stack, on request with `agentcore.memory.chat-memory.enabled=true`; see [ChatMemory stack (deprecated)](#chatmemory-stack-deprecated)
 
-## Session API (Spring AI 2.1 `spring-ai-session`, incubating)
+## Session API
 
-The module ships an opt-in bean stack backed by the Spring AI Session API
+Short-term memory is backed by the Spring AI Session API
 (`org.springframework.ai:spring-ai-session` and `spring-ai-session-advisor`, Spring AI
-2.1). When enabled, four beans are added to the context: `AgentCoreSessionRepository`
-(implements `org.springframework.ai.session.SessionRepository`), `DefaultSessionService`,
+2.1). With `agentcore.memory.memory-id` set, four beans are added to the context:
+`AgentCoreSessionRepository` (implements
+`org.springframework.ai.session.SessionRepository`), `DefaultSessionService`,
 `SessionMemoryAdvisor`, and `AgentCoreSessionMemory` (bundles the session advisor with
-any configured long-term memory advisors). The existing ChatMemory stack is unaffected;
-both stacks can coexist and are wired independently.
-
-Enable it with:
+any configured long-term memory advisors).
 
 ```yaml
 agentcore:
   memory:
     memory-id: your-memory-id
-    session:
-      enabled: true
 ```
+
+Set `agentcore.memory.session.enabled=false` to turn the stack off.
 
 The remaining `agentcore.memory.session.*` properties (`total-events-limit`, `page-size`,
 `ignore-unknown-roles`, `default-session`) are optional session-scoped overrides; when
 unset they fall back to the `agentcore.memory.short-term.*` (then legacy) values.
 
-**Required dependencies.** The memory module declares both artifacts as `optional`
-dependencies, so consumers on the Session API path add them to their own `pom.xml`. Their
-versions come from `org.springframework.ai:spring-ai-bom`. If one is missing while
-`agentcore.memory.session.enabled=true` is set, the module logs a startup WARN and creates
-no session beans.
-
-```xml
-<dependency>
-    <groupId>org.springframework.ai</groupId>
-    <artifactId>spring-ai-session</artifactId>
-</dependency>
-<dependency>
-    <groupId>org.springframework.ai</groupId>
-    <artifactId>spring-ai-session-advisor</artifactId>
-</dependency>
-```
+**Dependencies.** The memory module depends on both artifacts; their versions come from
+`org.springframework.ai:spring-ai-bom`. If an application excludes one while the stack is
+enabled, the module logs a startup WARN and creates no session beans.
 
 **Upgrading from the community `spring-ai-session` (0.10.x).** Spring AI 2.1 ships the
 Session API itself, in the same `org.springframework.ai.session` packages but with a
@@ -166,19 +150,44 @@ the session advisor's order below it.
 | `Session.createdAt` | `findByMetadata`: real instant from each `SessionSummary`; `findById`: the tail (most recent) event timestamp, without calling `ListSessions` | Either path falls back to the `Instant.EPOCH` sentinel when its source carries no timestamp; the last-event timestamp is also exposed under metadata key `agentcore.lastEventAt`. |
 | `Session.expiresAt` | `null` | TTL is managed on the memory resource itself. |
 
-**Deprecation notice.** The ChatMemory-facing beans (`chatMemoryRepository`, `chatMemory`,
-`AgentCoreMemory.shortTermMemoryAdvisor`) and the
-`AgentCoreShortTermMemoryRepository implements ChatMemoryRepository` declaration are
-marked `@Deprecated(since = "2.2.0", forRemoval = true)` and are scheduled for removal in
-3.0.0. Migrate to the Session API stack (`agentcore.memory.session.enabled=true`) before
-upgrading to the next major. They remain fully supported in the 2.x line.
+## ChatMemory stack (deprecated)
+
+Spring AI 2.1 deprecates its ChatMemory API (`ChatMemory`, `ChatMemoryRepository`,
+`MessageWindowChatMemory`, `MessageChatMemoryAdvisor`) for removal in 3.0. Since 2.5.0 this
+module therefore creates the ChatMemory beans only on request:
+
+```yaml
+agentcore:
+  memory:
+    memory-id: your-memory-id
+    chat-memory:
+      enabled: true
+```
+
+This creates `AgentCoreShortTermMemoryRepository` and, when a long-term memory strategy is
+configured, `chatMemoryRepository`, `chatMemory` (`MessageWindowChatMemory`) and
+`AgentCoreMemory`. The Session API stack stays enabled; both stacks can coexist. The
+ChatMemory beans, `AgentCoreMemory` and `AgentCoreShortTermMemoryRepository` are
+deprecated and scheduled for removal in 3.0.0.
 See [issue #152](https://github.com/spring-ai-community/spring-ai-agentcore/issues/152).
+
+**Migrating from 2.4.** Applications that inject these beans fail to start after the
+upgrade until they either set `agentcore.memory.chat-memory.enabled=true` or move to the
+Session API.
+
+| ChatMemory stack | Session API stack |
+|------------------|-------------------|
+| `AgentCoreMemory` (`advisors`, `longTermMemoryAdvisors`) | `AgentCoreSessionMemory` (same fields) |
+| `MessageChatMemoryAdvisor.builder(chatMemory).build()` | the `SessionMemoryAdvisor` bean, or `SessionMemoryAdvisor.builder(sessionService).order(AgentCoreSessionRepositoryAutoConfiguration.SESSION_MEMORY_ADVISOR_ORDER).build()` |
+| `ChatMemory.CONVERSATION_ID` | `SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY` (the same key) |
+| `MessageWindowChatMemory.builder().maxMessages(n)` | `SessionMemoryAdvisor.builder(...).eventFilter(EventFilter.lastN(n))` |
+| `chatMemory.get(id)` / `chatMemory.clear(id)` | `sessionService.getMessages(id)` / `sessionService.delete(id)` |
 
 ## Memory Types
 
 ### Short-Term Memory (STM)
-- Implements `ChatMemoryRepository` interface for conversation history
-- Works with `MessageWindowChatMemory` for sliding window conversations
+- `AgentCoreSessionRepository` implements the Spring AI `SessionRepository` for conversation history
+- `SessionMemoryAdvisor` adds the history to the prompt and stores the turn
 
 ### Long-Term Memory (LTM)
 - **Semantic**: Semantic search for user facts using the current query
@@ -439,7 +448,7 @@ All AWS SDK exceptions are wrapped in `AgentCoreMemoryException`.
 
 ## API Reference
 
-### ChatMemoryRepository
+### ChatMemoryRepository (deprecated, with `agentcore.memory.chat-memory.enabled=true`)
 
 ```java
 List<Message> findByConversationId(String conversationId);
@@ -452,6 +461,8 @@ void deleteByConversationId(String conversationId);
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
 | `agentcore.memory.memory-id` | String | null | AgentCore Memory ID (required, shared with LTM) |
+| `agentcore.memory.session.enabled` | Boolean | true | Session API stack |
+| `agentcore.memory.chat-memory.enabled` | Boolean | false | **Deprecated** ChatMemory stack, see [ChatMemory stack (deprecated)](#chatmemory-stack-deprecated) |
 | `agentcore.memory.short-term.total-events-limit` | Integer | null | Context window size |
 | `agentcore.memory.short-term.default-session` | String | "default-session" | Default session |
 | `agentcore.memory.short-term.page-size` | Integer | 100 | API pagination size |
@@ -494,7 +505,7 @@ void deleteByConversationId(String conversationId);
 
 - Java: this module follows the `java.version` set in the root `pom.xml`
 - Spring Boot 4.x
-- Spring AI 2.0.0+
+- Spring AI 2.1.0+
 
 ## Testing
 

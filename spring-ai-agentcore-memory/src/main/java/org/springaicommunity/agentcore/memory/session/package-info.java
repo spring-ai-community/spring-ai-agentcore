@@ -16,7 +16,7 @@
 
 /**
  * AgentCore-backed implementation of the Spring AI Session API
- * ({@code org.springframework.ai.session}). Ships alongside the ChatMemory-based
- * short-term memory stack; opt in with {@code agentcore.memory.session.enabled=true}.
+ * ({@code org.springframework.ai.session}), the default short-term memory stack; turn it
+ * off with {@code agentcore.memory.session.enabled=false}.
  */
 package org.springaicommunity.agentcore.memory.session;

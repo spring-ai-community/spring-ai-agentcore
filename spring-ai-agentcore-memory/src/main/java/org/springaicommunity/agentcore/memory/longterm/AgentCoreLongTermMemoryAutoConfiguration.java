@@ -73,12 +73,14 @@ public class AgentCoreLongTermMemoryAutoConfiguration {
 	 * {@link ChatMemoryRepository}.
 	 * @param shortTermMemoryRepository the AgentCore-backed short-term repository
 	 * @return the same repository typed as {@link ChatMemoryRepository}
-	 * @deprecated since 2.2.0, for removal in 3.0.0. Prefer the Session API stack via
-	 * {@code agentcore.memory.session.enabled=true}. See issue #152.
+	 * @deprecated since 2.2.0, for removal in 3.0.0. Use the Session API stack, the
+	 * default. Created only with {@code agentcore.memory.chat-memory.enabled=true}.
 	 */
 	@Bean
 	@ConditionalOnMissingBean
 	@Conditional(AnyStrategyConfiguredCondition.class)
+	@ConditionalOnProperty(prefix = AgentCoreShortTermMemoryRepositoryAutoConfiguration.CHAT_MEMORY_PREFIX,
+			name = "enabled", havingValue = "true")
 	@Deprecated(since = "2.2.0", forRemoval = true)
 	ChatMemoryRepository chatMemoryRepository(AgentCoreShortTermMemoryRepository shortTermMemoryRepository) {
 		return shortTermMemoryRepository;
@@ -89,20 +91,34 @@ public class AgentCoreLongTermMemoryAutoConfiguration {
 	 * repository.
 	 * @param shortTermMemoryRepository the AgentCore-backed short-term repository
 	 * @return a {@link MessageWindowChatMemory} instance
-	 * @deprecated since 2.2.0, for removal in 3.0.0. Prefer the Session API stack via
-	 * {@code agentcore.memory.session.enabled=true}. See issue #152.
+	 * @deprecated since 2.2.0, for removal in 3.0.0. Use the Session API stack, the
+	 * default. Created only with {@code agentcore.memory.chat-memory.enabled=true}.
 	 */
 	@Bean
 	@ConditionalOnMissingBean
 	@Conditional(AnyStrategyConfiguredCondition.class)
+	@ConditionalOnProperty(prefix = AgentCoreShortTermMemoryRepositoryAutoConfiguration.CHAT_MEMORY_PREFIX,
+			name = "enabled", havingValue = "true")
 	@Deprecated(since = "2.2.0", forRemoval = true)
 	ChatMemory chatMemory(AgentCoreShortTermMemoryRepository shortTermMemoryRepository) {
 		return MessageWindowChatMemory.builder().chatMemoryRepository(shortTermMemoryRepository).build();
 	}
 
+	/**
+	 * Combines the {@code ChatMemory} advisor with the long-term memory advisors.
+	 * @param ltmAdvisors the long-term memory advisors
+	 * @param chatMemory the chat memory
+	 * @return the combined advisors
+	 * @deprecated since 2.5.0, for removal in 3.0.0. Use {@code AgentCoreSessionMemory}
+	 * of the Session API stack, the default. Created only with
+	 * {@code agentcore.memory.chat-memory.enabled=true}.
+	 */
 	@Bean
 	@ConditionalOnMissingBean
 	@Conditional(AnyStrategyConfiguredCondition.class)
+	@ConditionalOnProperty(prefix = AgentCoreShortTermMemoryRepositoryAutoConfiguration.CHAT_MEMORY_PREFIX,
+			name = "enabled", havingValue = "true")
+	@Deprecated(since = "2.5.0", forRemoval = true)
 	AgentCoreMemory agentCoreLongTermMemory(List<AgentCoreLongTermMemoryAdvisor> ltmAdvisors, ChatMemory chatMemory) {
 		var stmAdvisor = MessageChatMemoryAdvisor.builder(chatMemory).build();
 		return new AgentCoreMemory(stmAdvisor, ltmAdvisors);

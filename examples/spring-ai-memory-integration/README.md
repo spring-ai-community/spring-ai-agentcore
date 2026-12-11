@@ -2,7 +2,13 @@
 
 A complete example demonstrating Amazon AgentCore Short-Term & Long-Term Memory integration with Spring AI for persistent conversation history.
 
+Short-term memory uses the Spring AI Session API (`SessionMemoryAdvisor`), which `spring-ai-agentcore-memory` auto-configures when `agentcore.memory.memory-id` is set. The controller injects `AgentCoreSessionMemory`, which bundles the session advisor with the long-term memory advisors, and `SessionService` to read and clear the history.
+
 This example creates and uses the AgentCore Long-Term Memory Summary Strategy.
+
+## The `userId:sessionSuffix` session id
+
+The session id is passed with `SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY` and has the form `userId:sessionSuffix`; the example uses `testActor:testSession`. AgentCore has no session-metadata store, so `AgentCoreSessionRepository` derives the session's user from the `userId` segment, which is also the AgentCore actor id the long-term memory namespaces use. In a real application, take the user id from the authenticated principal, never from request input.
 
 ## Prerequisites
 
@@ -13,7 +19,7 @@ This example creates and uses the AgentCore Long-Term Memory Summary Strategy.
 ## Architecture
 
 ```
-  User          ChatClient       STM Advisor      LTM Advisor      AgentCore       LLM
+  User          ChatClient   Session Advisor      LTM Advisor      AgentCore       LLM
    │                │                │                │                │            │
    │  prompt        │                │                │                │            │
    │───────────────>│                │                │                │            │
@@ -84,8 +90,8 @@ This example creates and uses the AgentCore Long-Term Memory Summary Strategy.
     # Get conversation history
     curl http://localhost:8080/api/history
  
-    # Get stored LTM memories
-    curl http://localhost:8080/api/memories
+    # List the long-term memory strategies in use
+    curl http://localhost:8080/api/ltm/strategies
 
     # Clear conversation
     curl -X DELETE http://localhost:8080/api/history
