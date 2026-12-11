@@ -169,38 +169,13 @@ class AgentCoreSessionRepositoryIT {
 	// only the code: update both together.
 
 	@Test
-	void retriedAppendWithTheSameIdStoresOneEvent() {
-		// A retry rebuilds the event: fresh Message, later timestamp, same id.
+	void retriedAppendWithTheSameIdAndTimestampStoresOneEvent() {
+		// A retry of the same event: fresh Message (no eventId stamp), same id and time.
 		String sessionId = "alice-it:retry-" + System.nanoTime();
-		Instant first = Instant.now().minusSeconds(10);
-		UserMessage original = UserMessage.builder().text("hello").build();
-		UserMessage retried = UserMessage.builder().text("hello").build();
+		Instant timestamp = Instant.now().minusSeconds(10);
 
-		repository.appendEvent(event("evt-retry", sessionId, first, original));
-		repository.appendEvent(event("evt-retry", sessionId, first.plusSeconds(5), retried));
-
-		List<SessionEvent> events = repository.findEvents(sessionId, EventFilter.all());
-		logger.info("Retried append: stored {} event(s); original eventId {}, retried eventId {}", events.size(),
-				original.getMetadata().get(AgentCoreSessionRepository.EVENT_ID_METADATA_KEY),
-				retried.getMetadata().get(AgentCoreSessionRepository.EVENT_ID_METADATA_KEY));
-		assertThat(events).hasSize(1);
-		assertThat(events.get(0).getMessage().getText()).isEqualTo("hello");
-
-		repository.delete(sessionId);
-	}
-
-	@Test
-	void sameIdWithDifferentTextIsIgnoredWithoutAnError() {
-		// The token deliberately excludes the payload, and the CreateEvent reference says
-		// a repeated token is ignored without an error. If AgentCore instead rejects a
-		// mismatched payload, appendEvent throws a StorageException here and the
-		// "Idempotency (best effort)" Javadoc must say so.
-		String sessionId = "alice-it:mismatch-" + System.nanoTime();
-		Instant first = Instant.now().minusSeconds(10);
-		repository.appendEvent(event("evt-mismatch", sessionId, first, UserMessage.builder().text("hello").build()));
-
-		repository.appendEvent(
-				event("evt-mismatch", sessionId, first.plusSeconds(5), UserMessage.builder().text("goodbye").build()));
+		repository.appendEvent(event("evt-retry", sessionId, timestamp, UserMessage.builder().text("hello").build()));
+		repository.appendEvent(event("evt-retry", sessionId, timestamp, UserMessage.builder().text("hello").build()));
 
 		assertThat(repository.findEvents(sessionId, EventFilter.all())).extracting((e) -> e.getMessage().getText())
 			.containsExactly("hello");
@@ -209,19 +184,54 @@ class AgentCoreSessionRepositoryIT {
 	}
 
 	@Test
-	void reappendAfterDeleteWithTheSameIdIsIgnored() {
-		// Documented divergence: AgentCore still remembers the token after the event is
-		// deleted, so reusing a sessionId with the same event ids loses those messages.
+	void retriedAppendWithTheSameIdAndANewTimestampStoresASecondEvent() {
+		// AgentCore deduplicates on the token together with the timestamp, so a retry
+		// that rebuilds the event with a later timestamp is stored again.
+		String sessionId = "alice-it:retry-new-time-" + System.nanoTime();
+		Instant first = Instant.now().minusSeconds(10);
+
+		repository.appendEvent(event("evt-retry", sessionId, first, UserMessage.builder().text("hello").build()));
+		repository.appendEvent(
+				event("evt-retry", sessionId, first.plusSeconds(5), UserMessage.builder().text("hello").build()));
+
+		assertThat(repository.findEvents(sessionId, EventFilter.all())).hasSize(2);
+
+		repository.delete(sessionId);
+	}
+
+	@Test
+	void sameIdAndTimestampWithDifferentTextIsIgnoredWithoutAnError() {
+		// The token deliberately excludes the payload; AgentCore keeps the first message.
+		String sessionId = "alice-it:mismatch-" + System.nanoTime();
+		Instant timestamp = Instant.now().minusSeconds(10);
+		repository
+			.appendEvent(event("evt-mismatch", sessionId, timestamp, UserMessage.builder().text("hello").build()));
+
+		repository
+			.appendEvent(event("evt-mismatch", sessionId, timestamp, UserMessage.builder().text("goodbye").build()));
+
+		assertThat(repository.findEvents(sessionId, EventFilter.all())).extracting((e) -> e.getMessage().getText())
+			.containsExactly("hello");
+
+		repository.delete(sessionId);
+	}
+
+	@Test
+	void reappendAfterDeleteWithTheSameIdIsStoredAgain() {
+		// AgentCore does not remember the token of a deleted event, so a reused sessionId
+		// keeps its messages.
 		String sessionId = "alice-it:reuse-" + System.nanoTime();
-		repository.appendEvent(event("evt-reuse", sessionId, null, UserMessage.builder().text("hello").build()));
+		Instant timestamp = Instant.now().minusSeconds(10);
+		repository.appendEvent(event("evt-reuse", sessionId, timestamp, UserMessage.builder().text("hello").build()));
 		repository.delete(sessionId);
 		assertThat(repository.findEvents(sessionId, EventFilter.all())).isEmpty();
 
-		repository.appendEvent(event("evt-reuse", sessionId, null, UserMessage.builder().text("hello").build()));
+		repository.appendEvent(event("evt-reuse", sessionId, timestamp, UserMessage.builder().text("hello").build()));
 
-		List<SessionEvent> events = repository.findEvents(sessionId, EventFilter.all());
-		logger.info("Re-append after delete: stored {} event(s)", events.size());
-		assertThat(events).isEmpty();
+		assertThat(repository.findEvents(sessionId, EventFilter.all())).extracting((e) -> e.getMessage().getText())
+			.containsExactly("hello");
+
+		repository.delete(sessionId);
 	}
 
 	@Test

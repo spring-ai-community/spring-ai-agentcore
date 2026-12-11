@@ -111,10 +111,10 @@ import org.springframework.ai.session.SessionRepository;
  * types are rejected with {@link IllegalArgumentException}, because AgentCore events hold
  * conversation messages. Synthetic events (framework generated) are never persisted; they
  * are skipped with a DEBUG log.</li>
- * <li>{@link #appendEvent(SessionEvent)} is idempotent by {@code SessionEvent.getId()} on
- * a best-effort basis only: the id feeds a deterministic CreateEvent {@code clientToken},
- * and AgentCore deduplicates tokens within an undocumented window rather than against the
- * whole log. See the method Javadoc for the exact differences.</li>
+ * <li>{@link #appendEvent(SessionEvent)} is idempotent by {@code SessionEvent.getId()}
+ * and timestamp, not by id alone: the id feeds a deterministic CreateEvent
+ * {@code clientToken}, and AgentCore deduplicates on the token together with the event
+ * timestamp. See the method Javadoc for the exact differences.</li>
  * <li>{@link #appendEvents(String, List, long)} throws
  * {@link UnsupportedOperationException}. It must append a batch atomically and only at an
  * expected log version, which is how a compaction is recorded; the AgentCore event log
@@ -476,34 +476,25 @@ public final class AgentCoreSessionRepository implements SessionRepository {
 	 * re-append a loaded event stream without producing duplicates.
 	 *
 	 * <p>
-	 * <strong>Idempotency (best effort, expected rather than verified).</strong> The
-	 * CreateEvent {@code clientToken} is derived from (memoryId, actor, session segment,
-	 * {@code SessionEvent.getId()}), so re-appending an event with the same id, for
-	 * example an application retry after a lost response or {@code SessionMemoryAdvisor}
-	 * with {@code IdempotentSessionEventIdGenerator}, sends the same token. The
-	 * CreateEvent API reference states that AgentCore ignores a repeated request without
-	 * an error, but not what it does when the same token arrives with different
-	 * parameters (a rebuilt retry carries a fresh timestamp); the AgentCore behaviors
-	 * below are inferred from the reference and checked only by
-	 * {@code AgentCoreSessionRepositoryIT}, which needs a live memory resource. If
-	 * AgentCore rejects such a reuse instead, a retry fails with a
-	 * {@link AgentCoreMemoryException.StorageException} and
-	 * {@code IdempotentSessionEventIdGenerator} is unsafe with this repository. Payload
-	 * and timestamp are deliberately not part of the token, because a retry rebuilds the
-	 * event with a fresh timestamp. With the advisor's default random ids every append
-	 * gets a distinct token, as before. The SPI reference implementation deduplicates
-	 * against the whole log; this one is expected to differ in three ways:
+	 * <strong>Idempotency.</strong> The CreateEvent {@code clientToken} is derived from
+	 * (memoryId, actor, session segment, {@code SessionEvent.getId()}). AgentCore
+	 * deduplicates on the token together with the event timestamp: re-appending the same
+	 * {@link SessionEvent}, for example an application retry after a lost response, is
+	 * ignored without an error and stores one event. The SPI reference implementation
+	 * deduplicates by id alone; this one differs in three ways, observed against a live
+	 * memory and checked by {@code AgentCoreSessionRepositoryIT}:
 	 * <ul>
-	 * <li>AgentCore remembers tokens for an undocumented window, so a replay outside it
-	 * is stored again. With {@code IdempotentSessionEventIdGenerator}, which hashes the
-	 * text per session, a user who repeats the same text in one session would be dropped
-	 * inside the window and stored outside it.</li>
-	 * <li>After {@link #delete(String)}, re-sending an id whose token AgentCore still
-	 * remembers would be ignored, so a reused sessionId can lose messages.</li>
-	 * <li>Events read back carry the AgentCore eventId as their id, so re-appending a
-	 * loaded event with a rebuilt {@link Message} (which drops the
-	 * {@value #EVENT_ID_METADATA_KEY} stamp) is not deduplicated.</li>
+	 * <li>A retry that rebuilds the event with the same id but another timestamp is
+	 * stored as a second event. Retry with the original {@link SessionEvent}.</li>
+	 * <li>A retry with the same id and timestamp but another message is ignored; the
+	 * first message is kept.</li>
+	 * <li>After {@link #delete(String)}, re-appending an event with the same id and
+	 * timestamp stores it again.</li>
 	 * </ul>
+	 * Events read back carry the AgentCore eventId as their id, so re-appending a loaded
+	 * event with a rebuilt {@link Message} (which drops the
+	 * {@value #EVENT_ID_METADATA_KEY} stamp) is not deduplicated. The advisor's random
+	 * ids never collide.
 	 * @param event the event to append
 	 * @throws IllegalArgumentException if the event is not a message event
 	 */
