@@ -98,6 +98,40 @@ identity.completeResourceTokenAuth(response.sessionUri(), originalUserJwt);
 
 Call `getOauthToken(...)` again after authorization to obtain the access token. Authorization URLs and session URIs are short-lived; do not expose workload access tokens or downstream access tokens to browser code.
 
+## Authenticating the agent's calls
+
+AgentCore Runtime checks inbound requests (IAM SigV4 or a JWT authorizer) before they reach the agent, so the agent needs no inbound filter. For the calls the agent makes itself, for example to an AgentCore Gateway over MCP, configure targets:
+
+```properties
+# Gateway with the AWS_IAM authorizer: sign with SigV4 (AWS default credentials chain)
+agentcore.auth.targets.weather-gateway.url=https://<gateway-id>.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp
+agentcore.auth.targets.weather-gateway.type=sigv4
+
+# Gateway with a JWT authorizer: forward the caller's token
+agentcore.auth.targets.crm-gateway.url=https://<other-gateway-id>.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp
+agentcore.auth.targets.crm-gateway.type=bearer-passthrough
+```
+
+A request gets credentials only when its URL matches a target: same scheme, host and port, and a path at or below the target path. Other requests are not changed, so the credentials do not reach other hosts.
+
+| Property | Description | Default |
+|---|---|---|
+| `agentcore.auth.targets.<name>.url` | Base URL of the target | required |
+| `agentcore.auth.targets.<name>.type` | `sigv4` or `bearer-passthrough` | required |
+| `agentcore.auth.targets.<name>.service` | SigV4 signing name | `bedrock-agentcore` |
+| `agentcore.auth.targets.<name>.region` | SigV4 signing region | AWS default region chain |
+
+Where the credentials are added:
+
+- **MCP clients:** Spring AI's streamable HTTP and SSE connections (`spring-ai-starter-mcp-client`) pick up `AgentCoreMcpRequestCustomizer` automatically.
+- **`RestClient`:** add the `AgentCoreAuthClientHttpRequestInterceptor` bean with `RestClient.builder().requestInterceptor(interceptor)`.
+
+`sigv4` signs the method, URL and body with the AWS SDK signer. All `sigv4` targets use the same credentials: an `AwsCredentialsProvider` bean or the default chain, on AgentCore Runtime the execution role. The body is part of the signature because AgentCore Gateway rejects an unsigned payload. For this reason `WebClient` is not supported yet: a `WebClient` filter does not see the body.
+
+`bearer-passthrough` forwards the `Authorization` header of the current `@AgentCoreInvocation`; AgentCore Runtime has verified the token and passes it on only if `Authorization` is in the Runtime's request header allowlist. It needs the runtime starter. The header reaches the tools of a blocking (`call()`) and of a streaming (`stream()`, a returned `Flux` or `Mono`) invocation: a returned stream runs after the invocation method has returned, so the header is written into its Reactor context, where the MCP clients of Spring AI's tool callbacks find it, both synchronous and asynchronous ones. When you call an `McpAsyncClient` yourself, outside a returned stream, write the header into the Reactor context under `CallerAuthorizationHolder.CONTEXT_KEY`. Set `spring.ai.mcp.client.initialized=false`, since there is no caller token at startup; the client then connects on the first invocation. The forwarding sets the synchronous MCP clients' transport context provider, which replaces one set by another library such as [mcp-security](https://github.com/spring-ai-community/mcp-security). Use mcp-security instead when the agent should get its own OAuth 2.0 token, for example with client credentials.
+
+See [`examples/spring-ai-gateway-auth`](../examples/spring-ai-gateway-auth) for both setups deployed to AgentCore Runtime.
+
 ## Scope
 
 This module wraps the AgentCore Identity data-plane operations:
