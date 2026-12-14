@@ -62,6 +62,12 @@ AgentCore Runtime Identity example. Demonstrates:
 - Ambient API-key retrieval without passing tokens through application code
 - Token propagation into lazy reactive execution when Reactor is present
 
+### spring-ai-gateway-auth
+Agent calling AgentCore Gateway tools over MCP, deployed with its own Terraform stack. Demonstrates:
+- IAM end to end: SigV4 caller → Runtime with IAM authorizer → agent signs its MCP calls with SigV4 → IAM Gateway
+- JWT end to end: Cognito token → Runtime with JWT authorizer → agent forwards the same token → JWT Gateway
+- Configuration only (`agentcore.auth.targets`), no auth code in the agent
+
 ### spring-ai-browser
 Browser automation example using AgentCore Browser. Features:
 - Headless browser navigation and content extraction

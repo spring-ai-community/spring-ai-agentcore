@@ -1,0 +1,85 @@
+/*
+ * Copyright 2025-2026 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.springaicommunity.agentcore.identity.autoconfiguration;
+
+import java.net.URI;
+
+import org.junit.jupiter.api.Test;
+import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthClientHttpRequestInterceptor;
+import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthProperties.Type;
+import org.springaicommunity.agentcore.identity.auth.AgentCoreMcpRequestCustomizer;
+import org.springaicommunity.agentcore.identity.auth.AgentCoreRequestAuthenticator;
+import org.springaicommunity.agentcore.identity.auth.CallerAuthorizationCallback;
+import org.springaicommunity.agentcore.identity.auth.CallerAuthorizationContextPropagationCallback;
+
+import org.springframework.ai.mcp.customizer.McpClientCustomizer;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.FilteredClassLoader;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class AgentCoreAuthAutoConfigurationTests {
+
+	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+		.withConfiguration(AutoConfigurations.of(AgentCoreAuthAutoConfiguration.class));
+
+	@Test
+	void bindsTargetsFromProperties() {
+		this.contextRunner.withPropertyValues("agentcore.auth.targets.iam-gateway.url=https://a.example.com/mcp",
+				"agentcore.auth.targets.iam-gateway.type=sigv4", "agentcore.auth.targets.iam-gateway.region=us-east-1",
+				"agentcore.auth.targets.jwt-gateway.url=https://b.example.com/mcp",
+				"agentcore.auth.targets.jwt-gateway.type=bearer-passthrough")
+			.run((context) -> {
+				AgentCoreRequestAuthenticator authenticator = context.getBean(AgentCoreRequestAuthenticator.class);
+				assertThat(authenticator.typeOf(URI.create("https://a.example.com/mcp"))).isEqualTo(Type.SIGV4);
+				assertThat(authenticator.typeOf(URI.create("https://b.example.com/mcp")))
+					.isEqualTo(Type.BEARER_PASSTHROUGH);
+				assertThat(context).hasSingleBean(AgentCoreMcpRequestCustomizer.class)
+					.hasSingleBean(AgentCoreAuthClientHttpRequestInterceptor.class)
+					.hasSingleBean(CallerAuthorizationCallback.class)
+					.hasSingleBean(CallerAuthorizationContextPropagationCallback.class)
+					.hasBean("agentCoreMcpSyncClientCustomizer");
+			});
+	}
+
+	@Test
+	void failsFastOnAnIncompleteTarget() {
+		this.contextRunner.withPropertyValues("agentcore.auth.targets.gateway.url=https://a.example.com/mcp")
+			.run((context) -> assertThat(context).hasFailed()
+				.getFailure()
+				.rootCause()
+				.hasMessageContaining("agentcore.auth.targets.gateway"));
+	}
+
+	@Test
+	void backsOffWithoutTheMcpClient() {
+		this.contextRunner.withClassLoader(new FilteredClassLoader(McpClientCustomizer.class))
+			.run((context) -> assertThat(context).hasSingleBean(AgentCoreRequestAuthenticator.class)
+				.doesNotHaveBean(AgentCoreMcpRequestCustomizer.class)
+				.doesNotHaveBean("agentCoreMcpSyncClientCustomizer"));
+	}
+
+	@Test
+	void backsOffWithoutTheRuntimeStarter() {
+		this.contextRunner.withClassLoader(new FilteredClassLoader("org.springaicommunity.agentcore.service"))
+			.run((context) -> assertThat(context).hasSingleBean(AgentCoreMcpRequestCustomizer.class)
+				.doesNotHaveBean(CallerAuthorizationCallback.class)
+				.doesNotHaveBean("agentCoreMcpSyncClientCustomizer"));
+	}
+
+}
