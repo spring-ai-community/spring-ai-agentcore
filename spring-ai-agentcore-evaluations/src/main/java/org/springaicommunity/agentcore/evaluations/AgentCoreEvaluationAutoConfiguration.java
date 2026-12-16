@@ -46,7 +46,7 @@ import org.springframework.context.annotation.Bean;
  * @author Andrei Shakirin
  */
 @AutoConfiguration(
-		afterName = "org.springframework.boot.actuate.autoconfigure.metrics.CompositeMeterRegistryAutoConfiguration")
+		afterName = "org.springframework.boot.micrometer.metrics.autoconfigure.CompositeMeterRegistryAutoConfiguration")
 @ConditionalOnClass(BedrockAgentCoreClient.class)
 @ConditionalOnProperty(prefix = AgentCoreEvaluationProperties.CONFIG_PREFIX, name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(AgentCoreEvaluationProperties.class)
