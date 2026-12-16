@@ -36,6 +36,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 
 /**
  * Auto-configuration for AgentCore Evaluations.
@@ -45,8 +46,10 @@ import org.springframework.context.annotation.Bean;
  *
  * @author Andrei Shakirin
  */
+// A name, not a class reference: Spring also reads this annotation by reflection, and a
+// class reference fails that when spring-boot-micrometer-metrics is not on the classpath
 @AutoConfiguration(
-		afterName = "org.springframework.boot.actuate.autoconfigure.metrics.CompositeMeterRegistryAutoConfiguration")
+		afterName = "org.springframework.boot.micrometer.metrics.autoconfigure.CompositeMeterRegistryAutoConfiguration")
 @ConditionalOnClass(BedrockAgentCoreClient.class)
 @ConditionalOnProperty(prefix = AgentCoreEvaluationProperties.CONFIG_PREFIX, name = "enabled", havingValue = "true")
 @EnableConfigurationProperties(AgentCoreEvaluationProperties.class)
@@ -103,33 +106,46 @@ public class AgentCoreEvaluationAutoConfiguration {
 		return new AgentCoreEvaluationClient(client);
 	}
 
-	@Bean
-	@ConditionalOnMissingBean
+	// The beans below have types from optional dependencies in their signatures. Nested
+	// configurations keep those types out of this class, which Spring introspects
+	// whenever evaluations are enabled.
+	@Configuration(proxyBeanMethods = false)
 	@ConditionalOnClass(MeterRegistry.class)
-	@ConditionalOnBean(MeterRegistry.class)
-	@ConditionalOnProperty(prefix = AgentCoreEvaluationProperties.CONFIG_PREFIX, name = "metrics-enabled",
-			havingValue = "true", matchIfMissing = true)
-	public AgentCoreEvaluationMetrics agentCoreEvaluationMetrics(MeterRegistry registry) {
-		return new AgentCoreEvaluationMetrics(registry);
+	static class MetricsConfiguration {
+
+		@Bean
+		@ConditionalOnMissingBean
+		@ConditionalOnBean(MeterRegistry.class)
+		@ConditionalOnProperty(prefix = AgentCoreEvaluationProperties.CONFIG_PREFIX, name = "metrics-enabled",
+				havingValue = "true", matchIfMissing = true)
+		AgentCoreEvaluationMetrics agentCoreEvaluationMetrics(MeterRegistry registry) {
+			return new AgentCoreEvaluationMetrics(registry);
+		}
+
 	}
 
-	@Bean
-	@ConditionalOnMissingBean
+	@Configuration(proxyBeanMethods = false)
 	@ConditionalOnClass(CallAdvisor.class)
-	public AgentCoreEvaluationAdvisor agentCoreEvaluationAdvisor(AgentCoreEvaluationClient client,
-			AgentCoreEvaluationProperties properties, Optional<AgentCoreEvaluationMetrics> metrics,
-			@Qualifier(EXECUTOR_BEAN_NAME) ExecutorService executor) {
-		var builder = AgentCoreEvaluationAdvisor.builder(client)
-			.evaluatorIds(properties.evaluatorIds())
-			.async(properties.async())
-			.sampleRate(properties.sampleRate())
-			.includeHistory(properties.includeHistory())
-			.passThreshold(properties.passThreshold())
-			.executor(executor);
+	static class AdvisorConfiguration {
 
-		metrics.ifPresent(builder::metrics);
+		@Bean
+		@ConditionalOnMissingBean
+		AgentCoreEvaluationAdvisor agentCoreEvaluationAdvisor(AgentCoreEvaluationClient client,
+				AgentCoreEvaluationProperties properties, Optional<AgentCoreEvaluationMetrics> metrics,
+				@Qualifier(EXECUTOR_BEAN_NAME) ExecutorService executor) {
+			var builder = AgentCoreEvaluationAdvisor.builder(client)
+				.evaluatorIds(properties.evaluatorIds())
+				.async(properties.async())
+				.sampleRate(properties.sampleRate())
+				.includeHistory(properties.includeHistory())
+				.passThreshold(properties.passThreshold())
+				.executor(executor);
 
-		return builder.build();
+			metrics.ifPresent(builder::metrics);
+
+			return builder.build();
+		}
+
 	}
 
 }
