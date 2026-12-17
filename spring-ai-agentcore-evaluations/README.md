@@ -11,6 +11,7 @@ This module provides integration with Amazon Bedrock AgentCore Evaluate API for 
 - **Sampling**: Configure evaluation sample rate to control costs
 - **Micrometer Metrics**: Built-in metrics for monitoring evaluation scores, latency, and errors
 - **Callbacks**: Custom callbacks for evaluation events
+- **Online Evaluation**: Span attributes that let AgentCore score the agent's traces in CloudWatch
 
 ## Quick Start
 
@@ -85,6 +86,34 @@ chatClient.prompt().user(message).advisors(a -> a.param("sessionId", id)).call()
 ```
 
 The session id is sent to the Evaluate API as `session.id`. It also appears in the advisor's log lines: the DEBUG line written when an evaluation completes and the ERROR line written when it fails. Chat memory conversation ids often contain a user id: AgentCore Memory conversation ids are `actorId` or `actorId:sessionId`. If that id should not leave your application, pass a separate, non-blank `sessionId`. A blank `sessionId` is skipped like a missing one, so the session id falls back to `conversationId` or the chat memory conversation id.
+
+## Online Evaluation
+
+With online evaluation, AgentCore Evaluations reads the agent's spans from CloudWatch and scores a sample of the sessions itself, with no `Evaluate` call from the agent. The service accepts only spans with an instrumentation scope that starts with `opentelemetry.instrumentation.`, and it reads the prompt and the answer from the agent invocation span. The Spring AI spans have neither by default.
+
+Enable the online evaluation support:
+
+```yaml
+spring:
+  ai:
+    agentcore:
+      evaluations:
+        online:
+          enabled: true
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+```
+
+It adds:
+
+- an OpenTelemetry `Tracer` with the scope `opentelemetry.instrumentation.spring_ai` for the Micrometer tracing bridge, so all Micrometer spans get this scope;
+- an `ObservationFilter` that marks the `ChatClient` span as `invoke_agent` and adds `gen_ai.task.input` (the user prompt) and `gen_ai.task.output` (the answer), and adds `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.tool.call.arguments`, and `gen_ai.tool.call.result` to tool call spans.
+
+The application also needs `micrometer-tracing-bridge-otel`, and the Spring AI spans must reach the exporter of the ADOT Java agent, for example with an `OpenTelemetry` bean that returns `GlobalOpenTelemetry.get()` (see `examples/spring-ai-agentcore-observability`). Each span needs `session.id`. Then create an online evaluation configuration in AgentCore for the agent's log group and service name.
+
+The spans now contain the content of the conversation. Mask personal data before the spans leave the application.
 
 ## Built-in Evaluators
 

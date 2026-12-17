@@ -1,1 +1,2 @@
 org.springaicommunity.agentcore.evaluations.AgentCoreEvaluationAutoConfiguration
+org.springaicommunity.agentcore.evaluations.online.AgentCoreOnlineEvaluationAutoConfiguration
