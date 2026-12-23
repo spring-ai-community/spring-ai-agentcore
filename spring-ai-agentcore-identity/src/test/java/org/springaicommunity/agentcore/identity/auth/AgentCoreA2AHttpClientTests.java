@@ -16,18 +16,21 @@
 
 package org.springaicommunity.agentcore.identity.auth;
 
+import java.net.URI;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 import org.a2aproject.sdk.client.http.A2AHttpClient;
 import org.a2aproject.sdk.client.http.A2AHttpHeaders;
 import org.a2aproject.sdk.client.http.A2AHttpResponse;
+import org.a2aproject.sdk.client.http.RedirectHeaderPolicy;
 import org.a2aproject.sdk.client.http.ServerSentEvent;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -185,6 +188,33 @@ class AgentCoreA2AHttpClientTests {
 		assertThat(this.sent.last().url()).isEqualTo(SIGNED + "v2/");
 		assertThat(this.sent.last().body()).isEqualTo("{}");
 		assertThat(this.sent.last().headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256");
+	}
+
+	@Test
+	void followsASeeOtherRedirectOfAPostAsAGet() throws Exception {
+		this.sent.respond(redirect(303, SIGNED + "result"));
+
+		this.client.createPost().url(SIGNED).body("{}").followRedirects(true).post();
+
+		assertThat(this.sent.last().method()).isEqualTo("GET");
+		assertThat(this.sent.last().url()).isEqualTo(SIGNED + "result");
+		assertThat(this.sent.last().body()).isNull();
+		assertThat(this.sent.last().headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256");
+	}
+
+	@Test
+	void filtersTheHeadersOfARedirectWithThePassedPolicy() throws Exception {
+		String trusted = "https://trusted.example.com";
+		AgentCoreA2AHttpClient client = new AgentCoreA2AHttpClient(this.sent,
+				new AgentCoreRequestAuthenticator(Map.of(),
+						StaticCredentialsProvider.create(AwsBasicCredentials.create("AKIDEXAMPLE", "secret"))),
+				null, new RedirectHeaderPolicy(Set.of("X-Tenant"), Set.of(URI.create(trusted))));
+		this.sent.respond(redirect(302, trusted + "/card.json"));
+
+		client.createGet().url(SIGNED).addHeader("X-Tenant", "t1").followRedirects(true).get();
+
+		assertThat(this.sent.last().url()).isEqualTo(trusted + "/card.json");
+		assertThat(this.sent.last().headers()).containsEntry("X-Tenant", "t1");
 	}
 
 	private static A2AHttpResponse redirect(int status, String location) {

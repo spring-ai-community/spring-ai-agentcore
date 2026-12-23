@@ -42,10 +42,13 @@ import org.jspecify.annotations.Nullable;
  * SigV4 signs the body as UTF-8, the encoding the A2A SDK's HTTP client sends it in.
  *
  * <p>
- * With {@code followRedirects(true)}, this client follows one redirect itself, as
- * {@code JdkA2AHttpClient} does: the headers of the request are filtered with
- * {@link RedirectHeaderPolicy#DEFAULT}, and the follow-up request gets the credentials of
- * the target that matches its URL, or none. The delegate is called without redirects.
+ * With {@code followRedirects(true)}, this client follows one redirect itself: the
+ * headers of the request are filtered with its {@link RedirectHeaderPolicy},
+ * {@link RedirectHeaderPolicy#DEFAULT} unless one is passed, and the follow-up request
+ * gets the credentials of the target that matches its URL, or none. The delegate is
+ * called without redirects, so a policy configured on the delegate does not apply; pass
+ * it to this client instead. The follow-up request is sent with the delegate, also to
+ * another origin.
  *
  * @author Andrei Shakirin
  */
@@ -57,11 +60,19 @@ public class AgentCoreA2AHttpClient implements A2AHttpClient {
 
 	private final @Nullable CallerAuthorizationHolder holder;
 
+	private final RedirectHeaderPolicy redirectHeaderPolicy;
+
 	public AgentCoreA2AHttpClient(A2AHttpClient delegate, AgentCoreRequestAuthenticator authenticator,
 			@Nullable CallerAuthorizationHolder holder) {
+		this(delegate, authenticator, holder, RedirectHeaderPolicy.DEFAULT);
+	}
+
+	public AgentCoreA2AHttpClient(A2AHttpClient delegate, AgentCoreRequestAuthenticator authenticator,
+			@Nullable CallerAuthorizationHolder holder, RedirectHeaderPolicy redirectHeaderPolicy) {
 		this.delegate = delegate;
 		this.authenticator = authenticator;
 		this.holder = holder;
+		this.redirectHeaderPolicy = redirectHeaderPolicy;
 	}
 
 	@Override
@@ -142,7 +153,7 @@ public class AgentCoreA2AHttpClient implements A2AHttpClient {
 		 * that may be followed
 		 */
 		@Nullable RedirectedRequest redirect(A2AHttpResponse response) {
-			return RedirectHeaderPolicy.DEFAULT
+			return AgentCoreA2AHttpClient.this.redirectHeaderPolicy
 				.redirectedRequest(URI.create(this.url), response.status(), response.headers().firstValue("Location"),
 						this.headers)
 				.orElse(null);
