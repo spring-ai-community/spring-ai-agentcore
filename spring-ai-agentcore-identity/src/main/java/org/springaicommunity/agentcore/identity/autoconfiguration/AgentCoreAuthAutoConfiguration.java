@@ -140,13 +140,16 @@ public class AgentCoreAuthAutoConfiguration {
 
 		/**
 		 * An A2A HTTP client that sends its requests with the A2A SDK's
-		 * {@link JdkA2AHttpClient} and adds the credentials of the targets.
+		 * {@link JdkA2AHttpClient} and adds the credentials of the targets. Backs off for
+		 * any {@link A2AHttpClient} bean; to authenticate the requests of another client,
+		 * define {@code new AgentCoreA2AHttpClient(client, authenticator, holder)} as the
+		 * bean.
 		 * @param authenticator the request authenticator
 		 * @param holder the caller authorization holder
 		 * @return the A2A HTTP client
 		 */
 		@Bean
-		@ConditionalOnMissingBean
+		@ConditionalOnMissingBean(A2AHttpClient.class)
 		AgentCoreA2AHttpClient agentCoreA2AHttpClient(AgentCoreRequestAuthenticator authenticator,
 				ObjectProvider<CallerAuthorizationHolder> holder) {
 			return new AgentCoreA2AHttpClient(new JdkA2AHttpClient(), authenticator, holder.getIfAvailable());

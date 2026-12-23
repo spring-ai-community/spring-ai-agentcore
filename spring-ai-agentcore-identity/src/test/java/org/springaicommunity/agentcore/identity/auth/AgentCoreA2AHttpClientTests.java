@@ -16,12 +16,17 @@
 
 package org.springaicommunity.agentcore.identity.auth;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 import org.a2aproject.sdk.client.http.A2AHttpClient;
+import org.a2aproject.sdk.client.http.A2AHttpHeaders;
 import org.a2aproject.sdk.client.http.A2AHttpResponse;
 import org.a2aproject.sdk.client.http.ServerSentEvent;
 import org.jspecify.annotations.Nullable;
@@ -57,12 +62,13 @@ class AgentCoreA2AHttpClientTests {
 	void signsAPostAndKeepsItsHeadersAndBody() throws Exception {
 		this.client.createPost().url(SIGNED).addHeader("A2A-Version", "1.0").body("{}").post();
 
-		assertThat(this.sent.method).isEqualTo("POST");
-		assertThat(this.sent.url).isEqualTo(SIGNED);
-		assertThat(this.sent.body).isEqualTo("{}");
-		assertThat(this.sent.headers.get("Authorization")).startsWith("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/")
+		Request request = this.sent.last();
+		assertThat(request.method()).isEqualTo("POST");
+		assertThat(request.url()).isEqualTo(SIGNED);
+		assertThat(request.body()).isEqualTo("{}");
+		assertThat(request.headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/")
 			.contains("/us-east-1/bedrock-agentcore/aws4_request");
-		assertThat(this.sent.headers).containsEntry("A2A-Version", "1.0").containsKey("X-Amz-Date");
+		assertThat(request.headers()).containsEntry("A2A-Version", "1.0").containsKey("X-Amz-Date");
 	}
 
 	@Test
@@ -72,25 +78,25 @@ class AgentCoreA2AHttpClientTests {
 		}, () -> {
 		});
 
-		assertThat(this.sent.method).isEqualTo("POST-SSE");
-		assertThat(this.sent.headers.get("Authorization")).startsWith("AWS4-HMAC-SHA256");
+		assertThat(this.sent.last().method()).isEqualTo("POST-SSE");
+		assertThat(this.sent.last().headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256");
 	}
 
 	@Test
 	void signsTheGetOfTheAgentCard() throws Exception {
 		this.client.createGet().url(SIGNED + ".well-known/agent-card.json").get();
 
-		assertThat(this.sent.method).isEqualTo("GET");
-		assertThat(this.sent.url).endsWith("/.well-known/agent-card.json");
-		assertThat(this.sent.headers.get("Authorization")).startsWith("AWS4-HMAC-SHA256");
+		assertThat(this.sent.last().method()).isEqualTo("GET");
+		assertThat(this.sent.last().url()).endsWith("/.well-known/agent-card.json");
+		assertThat(this.sent.last().headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256");
 	}
 
 	@Test
 	void signsADelete() throws Exception {
 		this.client.createDelete().url(SIGNED + "tasks/1").delete();
 
-		assertThat(this.sent.method).isEqualTo("DELETE");
-		assertThat(this.sent.headers.get("Authorization")).startsWith("AWS4-HMAC-SHA256");
+		assertThat(this.sent.last().method()).isEqualTo("DELETE");
+		assertThat(this.sent.last().headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256");
 	}
 
 	@Test
@@ -103,7 +109,15 @@ class AgentCoreA2AHttpClientTests {
 			this.holder.clear();
 		}
 
-		assertThat(this.sent.headers).containsEntry("Authorization", "Bearer caller");
+		assertThat(this.sent.last().headers()).containsEntry("Authorization", "Bearer caller");
+	}
+
+	@Test
+	void replacesAnAuthorizationHeaderInAnotherCase() throws Exception {
+		this.client.createPost().url(SIGNED).addHeader("authorization", "Bearer other").body("{}").post();
+
+		assertThat(this.sent.last().headers()).doesNotContainKey("authorization");
+		assertThat(this.sent.last().headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256");
 	}
 
 	@Test
@@ -120,21 +134,97 @@ class AgentCoreA2AHttpClientTests {
 			this.holder.clear();
 		}
 
-		assertThat(this.sent.headers).containsOnlyKeys("A2A-Version");
+		assertThat(this.sent.last().headers()).containsOnlyKeys("A2A-Version");
+	}
+
+	@Test
+	void followsARedirectAndSignsTheDestination() throws Exception {
+		this.sent.respond(redirect(302, SIGNED + "cards/agent.json"));
+
+		A2AHttpResponse response = this.client.createGet()
+			.url(SIGNED + ".well-known/agent-card.json")
+			.followRedirects(true)
+			.get();
+
+		assertThat(response.status()).isEqualTo(200);
+		assertThat(this.sent.requests).hasSize(2);
+		Request first = this.sent.requests.get(0);
+		Request second = this.sent.requests.get(1);
+		assertThat(second.url()).isEqualTo(SIGNED + "cards/agent.json");
+		assertThat(second.headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256")
+			.isNotEqualTo(first.headers().get("Authorization"));
+	}
+
+	@Test
+	void sendsNoCredentialsToARedirectOutsideTheTargets() throws Exception {
+		this.sent.respond(redirect(302, "https://elsewhere.example.com/card.json"));
+
+		this.client.createGet().url(SIGNED).followRedirects(true).get();
+
+		assertThat(this.sent.last().url()).isEqualTo("https://elsewhere.example.com/card.json");
+		assertThat(this.sent.last().headers()).doesNotContainKey("Authorization").doesNotContainKey("X-Amz-Date");
+	}
+
+	@Test
+	void returnsTheRedirectWhenRedirectsAreNotFollowed() throws Exception {
+		this.sent.respond(redirect(302, SIGNED + "cards/agent.json"));
+
+		A2AHttpResponse response = this.client.createGet().url(SIGNED).get();
+
+		assertThat(response.status()).isEqualTo(302);
+		assertThat(this.sent.requests).hasSize(1);
+	}
+
+	@Test
+	void followsAPostRedirectWithTheBody() throws Exception {
+		this.sent.respond(redirect(307, SIGNED + "v2/"));
+
+		this.client.createPost().url(SIGNED).body("{}").followRedirects(true).post();
+
+		assertThat(this.sent.last().method()).isEqualTo("POST");
+		assertThat(this.sent.last().url()).isEqualTo(SIGNED + "v2/");
+		assertThat(this.sent.last().body()).isEqualTo("{}");
+		assertThat(this.sent.last().headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256");
+	}
+
+	private static A2AHttpResponse redirect(int status, String location) {
+		return new Response(status, A2AHttpHeaders.of(Map.of("Location", List.of(location))));
+	}
+
+	record Request(String method, @Nullable String url, Map<String, String> headers, @Nullable String body) {
+	}
+
+	record Response(int status, A2AHttpHeaders headers) implements A2AHttpResponse {
+
+		@Override
+		public boolean success() {
+			return this.status >= 200 && this.status < 300;
+		}
+
+		@Override
+		public String body() {
+			return "";
+		}
+
 	}
 
 	/**
-	 * Records the request that the authenticating client passes on.
+	 * Records the requests that the authenticating client passes on and returns the
+	 * prepared responses, then {@code 200}.
 	 */
 	static class RecordingClient implements A2AHttpClient {
 
-		@Nullable String method;
+		final List<Request> requests = new ArrayList<>();
 
-		@Nullable String url;
+		private final Deque<A2AHttpResponse> responses = new ArrayDeque<>();
 
-		@Nullable String body;
+		void respond(A2AHttpResponse response) {
+			this.responses.add(response);
+		}
 
-		final Map<String, String> headers = new LinkedHashMap<>();
+		Request last() {
+			return this.requests.get(this.requests.size() - 1);
+		}
 
 		@Override
 		public GetBuilder createGet() {
@@ -153,29 +243,36 @@ class AgentCoreA2AHttpClientTests {
 
 		private abstract class Recording<T extends Builder<T>> implements Builder<T> {
 
+			private @Nullable String url;
+
+			private final Map<String, String> headers = new LinkedHashMap<>();
+
+			@Nullable String body;
+
 			@Override
 			public T url(String url) {
-				RecordingClient.this.url = url;
+				this.url = url;
 				return this.self();
 			}
 
 			@Override
 			public T addHeaders(Map<String, String> headers) {
-				RecordingClient.this.headers.putAll(headers);
+				this.headers.putAll(headers);
 				return this.self();
 			}
 
 			@Override
 			public T addHeader(String name, String value) {
-				RecordingClient.this.headers.put(name, value);
+				this.headers.put(name, value);
 				return this.self();
 			}
 
 			abstract T self();
 
-			@Nullable A2AHttpResponse sent(String method) {
-				RecordingClient.this.method = method;
-				return null;
+			A2AHttpResponse send(String method) {
+				RecordingClient.this.requests.add(new Request(method, this.url, Map.copyOf(this.headers), this.body));
+				A2AHttpResponse response = RecordingClient.this.responses.poll();
+				return (response != null) ? response : new Response(200, A2AHttpHeaders.EMPTY);
 			}
 
 		}
@@ -188,14 +285,14 @@ class AgentCoreA2AHttpClientTests {
 			}
 
 			@Override
-			public @Nullable A2AHttpResponse get() {
-				return this.sent("GET");
+			public A2AHttpResponse get() {
+				return this.send("GET");
 			}
 
 			@Override
 			public CompletableFuture<Void> getAsyncSSE(Consumer<ServerSentEvent> messageConsumer,
 					Consumer<Throwable> errorConsumer, Runnable completeRunnable) {
-				this.sent("GET-SSE");
+				this.send("GET-SSE");
 				return CompletableFuture.completedFuture(null);
 			}
 
@@ -210,19 +307,19 @@ class AgentCoreA2AHttpClientTests {
 
 			@Override
 			public PostBuilder body(String body) {
-				RecordingClient.this.body = body;
+				this.body = body;
 				return this;
 			}
 
 			@Override
-			public @Nullable A2AHttpResponse post() {
-				return this.sent("POST");
+			public A2AHttpResponse post() {
+				return this.send("POST");
 			}
 
 			@Override
 			public CompletableFuture<Void> postAsyncSSE(Consumer<ServerSentEvent> messageConsumer,
 					Consumer<Throwable> errorConsumer, Runnable completeRunnable) {
-				this.sent("POST-SSE");
+				this.send("POST-SSE");
 				return CompletableFuture.completedFuture(null);
 			}
 
@@ -236,8 +333,8 @@ class AgentCoreA2AHttpClientTests {
 			}
 
 			@Override
-			public @Nullable A2AHttpResponse delete() {
-				return this.sent("DELETE");
+			public A2AHttpResponse delete() {
+				return this.send("DELETE");
 			}
 
 		}

@@ -26,6 +26,8 @@ import java.util.function.Consumer;
 
 import org.a2aproject.sdk.client.http.A2AHttpClient;
 import org.a2aproject.sdk.client.http.A2AHttpResponse;
+import org.a2aproject.sdk.client.http.RedirectHeaderPolicy;
+import org.a2aproject.sdk.client.http.RedirectHeaderPolicy.RedirectedRequest;
 import org.a2aproject.sdk.client.http.ServerSentEvent;
 import org.jspecify.annotations.Nullable;
 
@@ -36,8 +38,14 @@ import org.jspecify.annotations.Nullable;
  * {@code A2ACardResolver} and to the client transports instead of it.
  *
  * <p>
- * The credentials are added when a request is sent. SigV4 signs the body as UTF-8, the
- * encoding the A2A SDK's HTTP client sends it in.
+ * The credentials are added when a request is sent and replace headers of the same name.
+ * SigV4 signs the body as UTF-8, the encoding the A2A SDK's HTTP client sends it in.
+ *
+ * <p>
+ * With {@code followRedirects(true)}, this client follows one redirect itself, as
+ * {@code JdkA2AHttpClient} does: the headers of the request are filtered with
+ * {@link RedirectHeaderPolicy#DEFAULT}, and the follow-up request gets the credentials of
+ * the target that matches its URL, or none. The delegate is called without redirects.
  *
  * @author Andrei Shakirin
  */
@@ -118,8 +126,26 @@ public class AgentCoreA2AHttpClient implements A2AHttpClient {
 			Map<String, String> all = new LinkedHashMap<>(this.headers);
 			byte[] bytes = (body != null) ? body.getBytes(StandardCharsets.UTF_8) : null;
 			AgentCoreA2AHttpClient.this.authenticator.headers(method, URI.create(this.url), bytes, this::caller)
-				.forEach(all::put);
+				.forEach((name, value) -> {
+					// HTTP header names are case-insensitive: send one value only
+					all.keySet().removeIf(name::equalsIgnoreCase);
+					all.put(name, value);
+				});
 			return builder.url(this.url).addHeaders(all);
+		}
+
+		/**
+		 * Returns the follow-up request for a redirect response, with the headers of this
+		 * request that may be sent to its target.
+		 * @param response the response
+		 * @return the follow-up request, or {@code null} when the response is no redirect
+		 * that may be followed
+		 */
+		@Nullable RedirectedRequest redirect(A2AHttpResponse response) {
+			return RedirectHeaderPolicy.DEFAULT
+				.redirectedRequest(URI.create(this.url), response.status(), response.headers().firstValue("Location"),
+						this.headers)
+				.orElse(null);
 		}
 
 		private @Nullable String caller() {
@@ -131,14 +157,31 @@ public class AgentCoreA2AHttpClient implements A2AHttpClient {
 
 	private final class AuthenticatingGet extends Authenticating<GetBuilder> implements GetBuilder {
 
+		private boolean followRedirects;
+
 		@Override
 		GetBuilder self() {
 			return this;
 		}
 
 		@Override
+		public GetBuilder followRedirects(boolean follow) {
+			this.followRedirects = follow;
+			return this;
+		}
+
+		@Override
 		public A2AHttpResponse get() throws IOException, InterruptedException {
-			return this.prepare(AgentCoreA2AHttpClient.this.delegate.createGet(), "GET", null).get();
+			A2AHttpResponse response = this.prepare(AgentCoreA2AHttpClient.this.delegate.createGet(), "GET", null)
+				.get();
+			RedirectedRequest redirect = (this.followRedirects) ? this.redirect(response) : null;
+			if (redirect == null) {
+				return response;
+			}
+			return AgentCoreA2AHttpClient.this.createGet()
+				.url(redirect.target().toString())
+				.addHeaders(redirect.headers())
+				.get();
 		}
 
 		@Override
@@ -154,8 +197,16 @@ public class AgentCoreA2AHttpClient implements A2AHttpClient {
 
 		private @Nullable String body;
 
+		private boolean followRedirects;
+
 		@Override
 		PostBuilder self() {
+			return this;
+		}
+
+		@Override
+		public PostBuilder followRedirects(boolean follow) {
+			this.followRedirects = follow;
 			return this;
 		}
 
@@ -167,7 +218,17 @@ public class AgentCoreA2AHttpClient implements A2AHttpClient {
 
 		@Override
 		public A2AHttpResponse post() throws IOException, InterruptedException {
-			return this.request().post();
+			A2AHttpResponse response = this.request().post();
+			RedirectedRequest redirect = (this.followRedirects) ? this.redirect(response) : null;
+			if (redirect == null) {
+				return response;
+			}
+			String target = redirect.target().toString();
+			if (redirect.redirectAsGet()) {
+				return AgentCoreA2AHttpClient.this.createGet().url(target).addHeaders(redirect.headers()).get();
+			}
+			PostBuilder followUp = AgentCoreA2AHttpClient.this.createPost().url(target).addHeaders(redirect.headers());
+			return ((this.body != null) ? followUp.body(this.body) : followUp).post();
 		}
 
 		@Override

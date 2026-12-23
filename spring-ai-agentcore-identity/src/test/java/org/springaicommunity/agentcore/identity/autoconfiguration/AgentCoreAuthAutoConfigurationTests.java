@@ -19,6 +19,7 @@ package org.springaicommunity.agentcore.identity.autoconfiguration;
 import java.net.URI;
 
 import org.a2aproject.sdk.client.http.A2AHttpClient;
+import org.a2aproject.sdk.client.http.JdkA2AHttpClient;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreA2AHttpClient;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthClientHttpRequestInterceptor;
@@ -81,6 +82,13 @@ class AgentCoreAuthAutoConfigurationTests {
 	void backsOffWithoutTheA2AClient() {
 		this.contextRunner.withClassLoader(new FilteredClassLoader(A2AHttpClient.class))
 			.run((context) -> assertThat(context).hasSingleBean(AgentCoreRequestAuthenticator.class)
+				.doesNotHaveBean(AgentCoreA2AHttpClient.class));
+	}
+
+	@Test
+	void backsOffForAnA2AClientOfTheApplication() {
+		this.contextRunner.withBean(A2AHttpClient.class, JdkA2AHttpClient::new)
+			.run((context) -> assertThat(context).hasSingleBean(A2AHttpClient.class)
 				.doesNotHaveBean(AgentCoreA2AHttpClient.class));
 	}
 
