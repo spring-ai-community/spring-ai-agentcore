@@ -80,6 +80,7 @@
 
         <spring-boot.version>4.1.0</spring-boot.version>
         <bucket4j-core.version>8.10.1</bucket4j-core.version>
+        <a2a-sdk.version>1.6.0.Final</a2a-sdk.version>
 
         <!-- plugin versions -->
         <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>

@@ -18,6 +18,9 @@ package org.springaicommunity.agentcore.identity.autoconfiguration;
 
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.transport.customizer.McpAsyncHttpClientRequestCustomizer;
+import org.a2aproject.sdk.client.http.A2AHttpClient;
+import org.a2aproject.sdk.client.http.JdkA2AHttpClient;
+import org.springaicommunity.agentcore.identity.auth.AgentCoreA2AHttpClient;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthClientHttpRequestInterceptor;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthProperties;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreMcpRequestCustomizer;
@@ -127,6 +130,26 @@ public class AgentCoreAuthAutoConfiguration {
 		AgentCoreAuthClientHttpRequestInterceptor agentCoreAuthClientHttpRequestInterceptor(
 				AgentCoreRequestAuthenticator authenticator, ObjectProvider<CallerAuthorizationHolder> holder) {
 			return new AgentCoreAuthClientHttpRequestInterceptor(authenticator, holder.getIfAvailable());
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	@ConditionalOnClass(A2AHttpClient.class)
+	static class A2AConfiguration {
+
+		/**
+		 * An A2A HTTP client that sends its requests with the A2A SDK's
+		 * {@link JdkA2AHttpClient} and adds the credentials of the targets.
+		 * @param authenticator the request authenticator
+		 * @param holder the caller authorization holder
+		 * @return the A2A HTTP client
+		 */
+		@Bean
+		@ConditionalOnMissingBean
+		AgentCoreA2AHttpClient agentCoreA2AHttpClient(AgentCoreRequestAuthenticator authenticator,
+				ObjectProvider<CallerAuthorizationHolder> holder) {
+			return new AgentCoreA2AHttpClient(new JdkA2AHttpClient(), authenticator, holder.getIfAvailable());
 		}
 
 	}

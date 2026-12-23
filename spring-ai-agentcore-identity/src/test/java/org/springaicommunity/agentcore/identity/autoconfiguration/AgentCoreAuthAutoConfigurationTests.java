@@ -18,7 +18,9 @@ package org.springaicommunity.agentcore.identity.autoconfiguration;
 
 import java.net.URI;
 
+import org.a2aproject.sdk.client.http.A2AHttpClient;
 import org.junit.jupiter.api.Test;
+import org.springaicommunity.agentcore.identity.auth.AgentCoreA2AHttpClient;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthClientHttpRequestInterceptor;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthProperties.Type;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreMcpRequestCustomizer;
@@ -51,6 +53,7 @@ class AgentCoreAuthAutoConfigurationTests {
 					.isEqualTo(Type.BEARER_PASSTHROUGH);
 				assertThat(context).hasSingleBean(AgentCoreMcpRequestCustomizer.class)
 					.hasSingleBean(AgentCoreAuthClientHttpRequestInterceptor.class)
+					.hasSingleBean(AgentCoreA2AHttpClient.class)
 					.hasSingleBean(CallerAuthorizationCallback.class)
 					.hasSingleBean(CallerAuthorizationContextPropagationCallback.class)
 					.hasBean("agentCoreMcpSyncClientCustomizer");
@@ -72,6 +75,13 @@ class AgentCoreAuthAutoConfigurationTests {
 			.run((context) -> assertThat(context).hasSingleBean(AgentCoreRequestAuthenticator.class)
 				.doesNotHaveBean(AgentCoreMcpRequestCustomizer.class)
 				.doesNotHaveBean("agentCoreMcpSyncClientCustomizer"));
+	}
+
+	@Test
+	void backsOffWithoutTheA2AClient() {
+		this.contextRunner.withClassLoader(new FilteredClassLoader(A2AHttpClient.class))
+			.run((context) -> assertThat(context).hasSingleBean(AgentCoreRequestAuthenticator.class)
+				.doesNotHaveBean(AgentCoreA2AHttpClient.class));
 	}
 
 	@Test
