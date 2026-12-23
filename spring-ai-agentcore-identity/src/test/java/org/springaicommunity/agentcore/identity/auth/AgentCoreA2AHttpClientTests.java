@@ -16,21 +16,18 @@
 
 package org.springaicommunity.agentcore.identity.auth;
 
-import java.net.URI;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 import org.a2aproject.sdk.client.http.A2AHttpClient;
 import org.a2aproject.sdk.client.http.A2AHttpHeaders;
 import org.a2aproject.sdk.client.http.A2AHttpResponse;
-import org.a2aproject.sdk.client.http.RedirectHeaderPolicy;
 import org.a2aproject.sdk.client.http.ServerSentEvent;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -141,87 +138,19 @@ class AgentCoreA2AHttpClientTests {
 	}
 
 	@Test
-	void followsARedirectAndSignsTheDestination() throws Exception {
-		this.sent.respond(redirect(302, SIGNED + "cards/agent.json"));
-
-		A2AHttpResponse response = this.client.createGet()
-			.url(SIGNED + ".well-known/agent-card.json")
-			.followRedirects(true)
-			.get();
-
-		assertThat(response.status()).isEqualTo(200);
-		assertThat(this.sent.requests).hasSize(2);
-		Request first = this.sent.requests.get(0);
-		Request second = this.sent.requests.get(1);
-		assertThat(second.url()).isEqualTo(SIGNED + "cards/agent.json");
-		assertThat(second.headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256")
-			.isNotEqualTo(first.headers().get("Authorization"));
-	}
-
-	@Test
-	void sendsNoCredentialsToARedirectOutsideTheTargets() throws Exception {
-		this.sent.respond(redirect(302, "https://elsewhere.example.com/card.json"));
-
+	void letsTheDelegateFollowRedirects() throws Exception {
 		this.client.createGet().url(SIGNED).followRedirects(true).get();
-
-		assertThat(this.sent.last().url()).isEqualTo("https://elsewhere.example.com/card.json");
-		assertThat(this.sent.last().headers()).doesNotContainKey("Authorization").doesNotContainKey("X-Amz-Date");
-	}
-
-	@Test
-	void returnsTheRedirectWhenRedirectsAreNotFollowed() throws Exception {
-		this.sent.respond(redirect(302, SIGNED + "cards/agent.json"));
-
-		A2AHttpResponse response = this.client.createGet().url(SIGNED).get();
-
-		assertThat(response.status()).isEqualTo(302);
-		assertThat(this.sent.requests).hasSize(1);
-	}
-
-	@Test
-	void followsAPostRedirectWithTheBody() throws Exception {
-		this.sent.respond(redirect(307, SIGNED + "v2/"));
+		assertThat(this.sent.last().followRedirects()).isTrue();
 
 		this.client.createPost().url(SIGNED).body("{}").followRedirects(true).post();
+		assertThat(this.sent.last().followRedirects()).isTrue();
 
-		assertThat(this.sent.last().method()).isEqualTo("POST");
-		assertThat(this.sent.last().url()).isEqualTo(SIGNED + "v2/");
-		assertThat(this.sent.last().body()).isEqualTo("{}");
-		assertThat(this.sent.last().headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256");
+		this.client.createPost().url(SIGNED).body("{}").post();
+		assertThat(this.sent.last().followRedirects()).isFalse();
 	}
 
-	@Test
-	void followsASeeOtherRedirectOfAPostAsAGet() throws Exception {
-		this.sent.respond(redirect(303, SIGNED + "result"));
-
-		this.client.createPost().url(SIGNED).body("{}").followRedirects(true).post();
-
-		assertThat(this.sent.last().method()).isEqualTo("GET");
-		assertThat(this.sent.last().url()).isEqualTo(SIGNED + "result");
-		assertThat(this.sent.last().body()).isNull();
-		assertThat(this.sent.last().headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256");
-	}
-
-	@Test
-	void filtersTheHeadersOfARedirectWithThePassedPolicy() throws Exception {
-		String trusted = "https://trusted.example.com";
-		AgentCoreA2AHttpClient client = new AgentCoreA2AHttpClient(this.sent,
-				new AgentCoreRequestAuthenticator(Map.of(),
-						StaticCredentialsProvider.create(AwsBasicCredentials.create("AKIDEXAMPLE", "secret"))),
-				null, new RedirectHeaderPolicy(Set.of("X-Tenant"), Set.of(URI.create(trusted))));
-		this.sent.respond(redirect(302, trusted + "/card.json"));
-
-		client.createGet().url(SIGNED).addHeader("X-Tenant", "t1").followRedirects(true).get();
-
-		assertThat(this.sent.last().url()).isEqualTo(trusted + "/card.json");
-		assertThat(this.sent.last().headers()).containsEntry("X-Tenant", "t1");
-	}
-
-	private static A2AHttpResponse redirect(int status, String location) {
-		return new Response(status, A2AHttpHeaders.of(Map.of("Location", List.of(location))));
-	}
-
-	record Request(String method, @Nullable String url, Map<String, String> headers, @Nullable String body) {
+	record Request(String method, @Nullable String url, Map<String, String> headers, @Nullable String body,
+			boolean followRedirects) {
 	}
 
 	record Response(int status, A2AHttpHeaders headers) implements A2AHttpResponse {
@@ -279,6 +208,8 @@ class AgentCoreA2AHttpClientTests {
 
 			@Nullable String body;
 
+			boolean followRedirects;
+
 			@Override
 			public T url(String url) {
 				this.url = url;
@@ -300,7 +231,8 @@ class AgentCoreA2AHttpClientTests {
 			abstract T self();
 
 			A2AHttpResponse send(String method) {
-				RecordingClient.this.requests.add(new Request(method, this.url, Map.copyOf(this.headers), this.body));
+				RecordingClient.this.requests
+					.add(new Request(method, this.url, Map.copyOf(this.headers), this.body, this.followRedirects));
 				A2AHttpResponse response = RecordingClient.this.responses.poll();
 				return (response != null) ? response : new Response(200, A2AHttpHeaders.EMPTY);
 			}
@@ -311,6 +243,12 @@ class AgentCoreA2AHttpClientTests {
 
 			@Override
 			GetBuilder self() {
+				return this;
+			}
+
+			@Override
+			public GetBuilder followRedirects(boolean follow) {
+				this.followRedirects = follow;
 				return this;
 			}
 
@@ -332,6 +270,12 @@ class AgentCoreA2AHttpClientTests {
 
 			@Override
 			PostBuilder self() {
+				return this;
+			}
+
+			@Override
+			public PostBuilder followRedirects(boolean follow) {
+				this.followRedirects = follow;
 				return this;
 			}
 

@@ -20,6 +20,7 @@ import java.net.URI;
 
 import org.a2aproject.sdk.client.http.A2AHttpClient;
 import org.a2aproject.sdk.client.http.JdkA2AHttpClient;
+import org.a2aproject.sdk.client.http.RedirectHeaderPolicy;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreA2AHttpClient;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthClientHttpRequestInterceptor;
@@ -83,6 +84,12 @@ class AgentCoreAuthAutoConfigurationTests {
 		this.contextRunner.withClassLoader(new FilteredClassLoader(A2AHttpClient.class))
 			.run((context) -> assertThat(context).hasSingleBean(AgentCoreRequestAuthenticator.class)
 				.doesNotHaveBean(AgentCoreA2AHttpClient.class));
+	}
+
+	@Test
+	void backsOffWithAnA2ASdkOlderThan150() {
+		this.contextRunner.withClassLoader(new FilteredClassLoader(RedirectHeaderPolicy.class))
+			.run((context) -> assertThat(context).doesNotHaveBean(AgentCoreA2AHttpClient.class));
 	}
 
 	@Test

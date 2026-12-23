@@ -20,6 +20,7 @@ import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.transport.customizer.McpAsyncHttpClientRequestCustomizer;
 import org.a2aproject.sdk.client.http.A2AHttpClient;
 import org.a2aproject.sdk.client.http.JdkA2AHttpClient;
+import org.a2aproject.sdk.client.http.RedirectHeaderPolicy;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreA2AHttpClient;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthClientHttpRequestInterceptor;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthProperties;
@@ -135,7 +136,8 @@ public class AgentCoreAuthAutoConfiguration {
 	}
 
 	@Configuration(proxyBeanMethods = false)
-	@ConditionalOnClass(A2AHttpClient.class)
+	// RedirectHeaderPolicy marks A2A Java SDK 1.5.0, which added followRedirects
+	@ConditionalOnClass({ A2AHttpClient.class, RedirectHeaderPolicy.class })
 	static class A2AConfiguration {
 
 		/**
