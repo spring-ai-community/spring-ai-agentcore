@@ -142,20 +142,21 @@ public class AgentCoreAuthAutoConfiguration {
 
 		/**
 		 * An A2A HTTP client that sends its requests with the A2A SDK's
-		 * {@link JdkA2AHttpClient} and adds the credentials of the targets. Backs off for
-		 * any {@link A2AHttpClient} bean; to authenticate the requests of another client,
-		 * define {@code new AgentCoreA2AHttpClient(client, authenticator, holder)} as the
-		 * bean.
+		 * {@link JdkA2AHttpClient} and adds the credentials of the targets.
 		 * <p>
-		 * Injected only with {@code @Qualifier("agentCoreA2AHttpClient")}, not where any
-		 * {@link A2AHttpClient} is asked for: code that sends requests to URLs chosen by
-		 * others, such as an A2A server's push notifications, must not get credentials.
+		 * Injected only with {@code @Qualifier(AgentCoreA2AHttpClient.BEAN_NAME)}, not
+		 * where any {@link A2AHttpClient} is asked for: code that sends requests to URLs
+		 * chosen by others, such as an A2A server's push notifications, must not get
+		 * credentials. Backs off for an {@link A2AHttpClient} bean and for a bean of that
+		 * name; to authenticate the requests of another client, define
+		 * {@code new AgentCoreA2AHttpClient(client, authenticator, holder)} with
+		 * {@code @Bean(name = AgentCoreA2AHttpClient.BEAN_NAME, defaultCandidate = false)}.
 		 * @param authenticator the request authenticator
 		 * @param holder the caller authorization holder
 		 * @return the A2A HTTP client
 		 */
-		@Bean(defaultCandidate = false)
-		@ConditionalOnMissingBean(A2AHttpClient.class)
+		@Bean(name = AgentCoreA2AHttpClient.BEAN_NAME, defaultCandidate = false)
+		@ConditionalOnMissingBean(value = A2AHttpClient.class, name = AgentCoreA2AHttpClient.BEAN_NAME)
 		AgentCoreA2AHttpClient agentCoreA2AHttpClient(AgentCoreRequestAuthenticator authenticator,
 				ObjectProvider<CallerAuthorizationHolder> holder) {
 			return new AgentCoreA2AHttpClient(new JdkA2AHttpClient(), authenticator, holder.getIfAvailable());

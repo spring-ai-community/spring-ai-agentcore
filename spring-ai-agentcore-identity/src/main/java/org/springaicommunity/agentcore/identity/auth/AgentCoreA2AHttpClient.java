@@ -53,6 +53,13 @@ import org.jspecify.annotations.Nullable;
  */
 public class AgentCoreA2AHttpClient implements A2AHttpClient {
 
+	/**
+	 * The name of the auto-configured bean. Inject it with
+	 * {@code @Qualifier(AgentCoreA2AHttpClient.BEAN_NAME)}; a bean of this name defined
+	 * by the application replaces it.
+	 */
+	public static final String BEAN_NAME = "agentCoreA2AHttpClient";
+
 	private final A2AHttpClient delegate;
 
 	private final AgentCoreRequestAuthenticator authenticator;

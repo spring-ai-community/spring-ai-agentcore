@@ -166,6 +166,28 @@ class AgentCoreA2AHttpClientTests {
 	}
 
 	@Test
+	void followsA303OnAPostWithAGet() throws Exception {
+		this.sent.respond(redirect(303, "/carrier/tasks/1"));
+
+		this.client.createPost().url(SIGNED).body("{}").followRedirects(true).post();
+
+		assertThat(this.sent.last().method()).isEqualTo("GET");
+		assertThat(this.sent.last().url()).isEqualTo(SIGNED + "tasks/1");
+		assertThat(this.sent.last().body()).isNull();
+		assertThat(this.sent.last().headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256");
+	}
+
+	@Test
+	void doesNotFollowARedirectOfAPostToAnotherOrigin() throws Exception {
+		this.sent.respond(redirect(307, "https://elsewhere.example.com/"));
+
+		A2AHttpResponse response = this.client.createPost().url(SIGNED).body("{}").followRedirects(true).post();
+
+		assertThat(response.status()).isEqualTo(307);
+		assertThat(this.sent.requests).hasSize(1);
+	}
+
+	@Test
 	void sendsNoCredentialsToARedirectThatNoTargetCovers() throws Exception {
 		this.sent.respond(redirect(302, "https://forwarded.example.com/other/"));
 		this.holder.set("Bearer caller");

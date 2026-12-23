@@ -21,6 +21,7 @@ import java.net.URI;
 import org.a2aproject.sdk.client.http.A2AHttpClient;
 import org.a2aproject.sdk.client.http.JdkA2AHttpClient;
 import org.a2aproject.sdk.client.http.RedirectHeaderPolicy;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreA2AHttpClient;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthClientHttpRequestInterceptor;
@@ -36,6 +37,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -98,6 +101,15 @@ class AgentCoreAuthAutoConfigurationTests {
 	}
 
 	@Test
+	void backsOffForAWrappingClientOfTheApplication() {
+		this.contextRunner.withUserConfiguration(WrappingClient.class)
+			.run((context) -> assertThat(context.getBeanNamesForType(AgentCoreA2AHttpClient.class))
+				.containsExactly(AgentCoreA2AHttpClient.BEAN_NAME)
+				.satisfies((names) -> assertThat(context.getBean(AgentCoreA2AHttpClient.BEAN_NAME))
+					.isSameAs(context.getBean(WrappingClient.class).client)));
+	}
+
+	@Test
 	void backsOffWithAnA2ASdkOlderThan150() {
 		this.contextRunner.withClassLoader(new FilteredClassLoader(RedirectHeaderPolicy.class))
 			.run((context) -> assertThat(context).doesNotHaveBean(AgentCoreA2AHttpClient.class));
@@ -124,10 +136,24 @@ class AgentCoreAuthAutoConfigurationTests {
 
 		final ObjectProvider<A2AHttpClient> any;
 
-		A2AClientUsers(@Qualifier("agentCoreA2AHttpClient") ObjectProvider<AgentCoreA2AHttpClient> authenticating,
+		A2AClientUsers(
+				@Qualifier(AgentCoreA2AHttpClient.BEAN_NAME) ObjectProvider<AgentCoreA2AHttpClient> authenticating,
 				ObjectProvider<A2AHttpClient> any) {
 			this.authenticating = authenticating;
 			this.any = any;
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class WrappingClient {
+
+		@Nullable AgentCoreA2AHttpClient client;
+
+		@Bean(name = AgentCoreA2AHttpClient.BEAN_NAME, defaultCandidate = false)
+		AgentCoreA2AHttpClient wrappingClient(AgentCoreRequestAuthenticator authenticator) {
+			this.client = new AgentCoreA2AHttpClient(new JdkA2AHttpClient(), authenticator, null);
+			return this.client;
 		}
 
 	}
