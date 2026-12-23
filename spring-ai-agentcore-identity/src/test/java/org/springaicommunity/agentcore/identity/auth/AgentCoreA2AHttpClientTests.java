@@ -138,15 +138,68 @@ class AgentCoreA2AHttpClientTests {
 	}
 
 	@Test
-	void letsTheDelegateFollowRedirects() throws Exception {
-		this.client.createGet().url(SIGNED).followRedirects(true).get();
-		assertThat(this.sent.last().followRedirects()).isTrue();
+	void signsASameOriginRedirectForItsUrl() throws Exception {
+		this.sent.respond(redirect(301, "/carrier/.well-known/agent-card.json"));
+
+		A2AHttpResponse response = this.client.createGet().url(SIGNED).followRedirects(true).get();
+
+		assertThat(response.status()).isEqualTo(200);
+		assertThat(this.sent.requests).hasSize(2).allSatisfy((request) -> {
+			assertThat(request.followRedirects()).isFalse();
+			assertThat(request.headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256");
+		});
+		assertThat(this.sent.last().url()).isEqualTo(SIGNED + ".well-known/agent-card.json");
+		assertThat(this.sent.last().headers().get("Authorization"))
+			.isNotEqualTo(this.sent.requests.get(0).headers().get("Authorization"));
+	}
+
+	@Test
+	void resendsAPostOnA307WithItsBody() throws Exception {
+		this.sent.respond(redirect(307, "/carrier/v2/"));
 
 		this.client.createPost().url(SIGNED).body("{}").followRedirects(true).post();
-		assertThat(this.sent.last().followRedirects()).isTrue();
 
-		this.client.createPost().url(SIGNED).body("{}").post();
-		assertThat(this.sent.last().followRedirects()).isFalse();
+		assertThat(this.sent.last().method()).isEqualTo("POST");
+		assertThat(this.sent.last().url()).isEqualTo(SIGNED + "v2/");
+		assertThat(this.sent.last().body()).isEqualTo("{}");
+		assertThat(this.sent.last().headers().get("Authorization")).startsWith("AWS4-HMAC-SHA256");
+	}
+
+	@Test
+	void sendsNoCredentialsToARedirectThatNoTargetCovers() throws Exception {
+		this.sent.respond(redirect(302, "https://forwarded.example.com/other/"));
+		this.holder.set("Bearer caller");
+		try {
+			this.client.createGet().url(FORWARDED).followRedirects(true).get();
+		}
+		finally {
+			this.holder.clear();
+		}
+
+		assertThat(this.sent.requests).hasSize(2);
+		assertThat(this.sent.last().url()).isEqualTo("https://forwarded.example.com/other/");
+		assertThat(this.sent.last().headers()).doesNotContainKey("Authorization");
+	}
+
+	@Test
+	void doesNotFollowARedirectToAnotherOrigin() throws Exception {
+		this.sent.respond(redirect(302, "https://elsewhere.example.com/"));
+
+		A2AHttpResponse response = this.client.createGet().url(SIGNED).followRedirects(true).get();
+
+		assertThat(response.status()).isEqualTo(302);
+		assertThat(this.sent.requests).hasSize(1);
+	}
+
+	@Test
+	void letsTheDelegateFollowRedirectsOfRequestsWithoutCredentials() throws Exception {
+		this.client.createGet().url("https://elsewhere.example.com/").followRedirects(true).get();
+
+		assertThat(this.sent.last().followRedirects()).isTrue();
+	}
+
+	private static A2AHttpResponse redirect(int status, String location) {
+		return new Response(status, A2AHttpHeaders.of(Map.of("Location", List.of(location))));
 	}
 
 	record Request(String method, @Nullable String url, Map<String, String> headers, @Nullable String body,

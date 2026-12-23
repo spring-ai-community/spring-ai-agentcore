@@ -146,11 +146,15 @@ public class AgentCoreAuthAutoConfiguration {
 		 * any {@link A2AHttpClient} bean; to authenticate the requests of another client,
 		 * define {@code new AgentCoreA2AHttpClient(client, authenticator, holder)} as the
 		 * bean.
+		 * <p>
+		 * Injected only with {@code @Qualifier("agentCoreA2AHttpClient")}, not where any
+		 * {@link A2AHttpClient} is asked for: code that sends requests to URLs chosen by
+		 * others, such as an A2A server's push notifications, must not get credentials.
 		 * @param authenticator the request authenticator
 		 * @param holder the caller authorization holder
 		 * @return the A2A HTTP client
 		 */
-		@Bean
+		@Bean(defaultCandidate = false)
 		@ConditionalOnMissingBean(A2AHttpClient.class)
 		AgentCoreA2AHttpClient agentCoreA2AHttpClient(AgentCoreRequestAuthenticator authenticator,
 				ObjectProvider<CallerAuthorizationHolder> holder) {

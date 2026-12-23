@@ -31,6 +31,8 @@ import org.springaicommunity.agentcore.identity.auth.CallerAuthorizationCallback
 import org.springaicommunity.agentcore.identity.auth.CallerAuthorizationContextPropagationCallback;
 
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -87,6 +89,15 @@ class AgentCoreAuthAutoConfigurationTests {
 	}
 
 	@Test
+	void injectsTheA2AClientOnlyWithItsQualifier() {
+		this.contextRunner.withUserConfiguration(A2AClientUsers.class).run((context) -> {
+			A2AClientUsers users = context.getBean(A2AClientUsers.class);
+			assertThat(users.authenticating.getIfAvailable()).isNotNull();
+			assertThat(users.any.getIfAvailable()).isNull();
+		});
+	}
+
+	@Test
 	void backsOffWithAnA2ASdkOlderThan150() {
 		this.contextRunner.withClassLoader(new FilteredClassLoader(RedirectHeaderPolicy.class))
 			.run((context) -> assertThat(context).doesNotHaveBean(AgentCoreA2AHttpClient.class));
@@ -105,6 +116,20 @@ class AgentCoreAuthAutoConfigurationTests {
 			.run((context) -> assertThat(context).hasSingleBean(AgentCoreMcpRequestCustomizer.class)
 				.doesNotHaveBean(CallerAuthorizationCallback.class)
 				.doesNotHaveBean("agentCoreMcpSyncClientCustomizer"));
+	}
+
+	static class A2AClientUsers {
+
+		final ObjectProvider<AgentCoreA2AHttpClient> authenticating;
+
+		final ObjectProvider<A2AHttpClient> any;
+
+		A2AClientUsers(@Qualifier("agentCoreA2AHttpClient") ObjectProvider<AgentCoreA2AHttpClient> authenticating,
+				ObjectProvider<A2AHttpClient> any) {
+			this.authenticating = authenticating;
+			this.any = any;
+		}
+
 	}
 
 }
