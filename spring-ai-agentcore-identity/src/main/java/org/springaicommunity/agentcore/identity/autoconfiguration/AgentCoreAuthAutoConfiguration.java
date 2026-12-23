@@ -18,6 +18,10 @@ package org.springaicommunity.agentcore.identity.autoconfiguration;
 
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.transport.customizer.McpAsyncHttpClientRequestCustomizer;
+import org.a2aproject.sdk.client.http.A2AHttpClient;
+import org.a2aproject.sdk.client.http.JdkA2AHttpClient;
+import org.a2aproject.sdk.client.http.RedirectHeaderPolicy;
+import org.springaicommunity.agentcore.identity.auth.AgentCoreA2AHttpClient;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthClientHttpRequestInterceptor;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthProperties;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreMcpRequestCustomizer;
@@ -127,6 +131,35 @@ public class AgentCoreAuthAutoConfiguration {
 		AgentCoreAuthClientHttpRequestInterceptor agentCoreAuthClientHttpRequestInterceptor(
 				AgentCoreRequestAuthenticator authenticator, ObjectProvider<CallerAuthorizationHolder> holder) {
 			return new AgentCoreAuthClientHttpRequestInterceptor(authenticator, holder.getIfAvailable());
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	// RedirectHeaderPolicy marks A2A Java SDK 1.5.0, which added followRedirects
+	@ConditionalOnClass({ A2AHttpClient.class, RedirectHeaderPolicy.class })
+	static class A2AConfiguration {
+
+		/**
+		 * An A2A HTTP client that sends its requests with the A2A SDK's
+		 * {@link JdkA2AHttpClient} and adds the credentials of the targets.
+		 * <p>
+		 * Injected only with {@code @Qualifier(AgentCoreA2AHttpClient.BEAN_NAME)}, not
+		 * where any {@link A2AHttpClient} is asked for: code that sends requests to URLs
+		 * chosen by others, such as an A2A server's push notifications, must not get
+		 * credentials. Backs off for an {@link A2AHttpClient} bean and for a bean of that
+		 * name; to authenticate the requests of another client, define
+		 * {@code new AgentCoreA2AHttpClient(client, authenticator, holder)} with
+		 * {@code @Bean(name = AgentCoreA2AHttpClient.BEAN_NAME, defaultCandidate = false)}.
+		 * @param authenticator the request authenticator
+		 * @param holder the caller authorization holder
+		 * @return the A2A HTTP client
+		 */
+		@Bean(name = AgentCoreA2AHttpClient.BEAN_NAME, defaultCandidate = false)
+		@ConditionalOnMissingBean(value = A2AHttpClient.class, name = AgentCoreA2AHttpClient.BEAN_NAME)
+		AgentCoreA2AHttpClient agentCoreA2AHttpClient(AgentCoreRequestAuthenticator authenticator,
+				ObjectProvider<CallerAuthorizationHolder> holder) {
+			return new AgentCoreA2AHttpClient(new JdkA2AHttpClient(), authenticator, holder.getIfAvailable());
 		}
 
 	}

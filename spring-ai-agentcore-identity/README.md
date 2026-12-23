@@ -125,6 +125,11 @@ Where the credentials are added:
 
 - **MCP clients:** Spring AI's streamable HTTP and SSE connections (`spring-ai-starter-mcp-client`) pick up `AgentCoreMcpRequestCustomizer` automatically.
 - **`RestClient`:** add the `AgentCoreAuthClientHttpRequestInterceptor` bean with `RestClient.builder().requestInterceptor(interceptor)`.
+- **A2A clients:** with `a2a-java-sdk-http-client` 1.5.0 or later on the classpath, the `AgentCoreA2AHttpClient` bean wraps the A2A SDK's `JdkA2AHttpClient`.
+  - **Injecting:** use `@Qualifier(AgentCoreA2AHttpClient.BEAN_NAME)` and pass the client to `A2ACardResolver.builder().httpClient(...)` and to the client transport, for example `new JSONRPCTransportConfig(a2aHttpClient)`. It is not injected where any `A2AHttpClient` is asked for, so code that sends requests to URLs chosen by others, such as an A2A server's push notifications, gets no credentials.
+  - **Your own client:** the bean backs off when the application defines an `A2AHttpClient`. To authenticate its requests, wrap it with `new AgentCoreA2AHttpClient(client, authenticator, holder)` in a bean defined with `@Bean(name = AgentCoreA2AHttpClient.BEAN_NAME, defaultCandidate = false)`; it replaces the auto-configured one and is injected with the same qualifier.
+  - **Redirects:** a request that gets credentials follows one redirect within the same origin, sent again with the credentials of the target that matches the new URL, or none; a redirect to another origin is not followed. The wrapped client follows the redirects of requests without credentials.
+  - **AgentCore Runtime:** the A2A SDK client rejects URLs with an encoded slash (`%2F`), which the invocation URL of a Runtime contains; call an A2A agent on AgentCore Runtime through an AgentCore Gateway Runtime target.
 
 `sigv4` signs the method, URL and body with the AWS SDK signer. All `sigv4` targets use the same credentials: an `AwsCredentialsProvider` bean or the default chain, on AgentCore Runtime the execution role. The body is part of the signature because AgentCore Gateway rejects an unsigned payload. For this reason `WebClient` is not supported yet: a `WebClient` filter does not see the body.
 
