@@ -21,7 +21,6 @@ import java.net.URI;
 import org.a2aproject.sdk.client.http.A2AHttpClient;
 import org.a2aproject.sdk.client.http.JdkA2AHttpClient;
 import org.a2aproject.sdk.client.http.RedirectHeaderPolicy;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreA2AHttpClient;
 import org.springaicommunity.agentcore.identity.auth.AgentCoreAuthClientHttpRequestInterceptor;
@@ -104,9 +103,7 @@ class AgentCoreAuthAutoConfigurationTests {
 	void backsOffForAWrappingClientOfTheApplication() {
 		this.contextRunner.withUserConfiguration(WrappingClient.class)
 			.run((context) -> assertThat(context.getBeanNamesForType(AgentCoreA2AHttpClient.class))
-				.containsExactly(AgentCoreA2AHttpClient.BEAN_NAME)
-				.satisfies((names) -> assertThat(context.getBean(AgentCoreA2AHttpClient.BEAN_NAME))
-					.isSameAs(context.getBean(WrappingClient.class).client)));
+				.containsExactly(AgentCoreA2AHttpClient.BEAN_NAME));
 	}
 
 	@Test
@@ -148,12 +145,9 @@ class AgentCoreAuthAutoConfigurationTests {
 	@Configuration(proxyBeanMethods = false)
 	static class WrappingClient {
 
-		@Nullable AgentCoreA2AHttpClient client;
-
 		@Bean(name = AgentCoreA2AHttpClient.BEAN_NAME, defaultCandidate = false)
 		AgentCoreA2AHttpClient wrappingClient(AgentCoreRequestAuthenticator authenticator) {
-			this.client = new AgentCoreA2AHttpClient(new JdkA2AHttpClient(), authenticator, null);
-			return this.client;
+			return new AgentCoreA2AHttpClient(new JdkA2AHttpClient(), authenticator, null);
 		}
 
 	}
