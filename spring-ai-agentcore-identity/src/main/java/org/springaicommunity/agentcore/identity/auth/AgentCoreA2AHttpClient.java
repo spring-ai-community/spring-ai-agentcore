@@ -41,9 +41,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>
  * Redirects are followed by the delegate, with its redirect header policy. Only the first
- * request gets credentials: a redirect within the same origin keeps them, so a
- * {@code sigv4} signature no longer matches the new URL; a redirect to another origin
- * gets none.
+ * request gets credentials: a redirect within the same origin keeps them, also to a path
+ * that no target covers, and a {@code sigv4} signature no longer matches the new URL; a
+ * redirect to another origin gets none.
  *
  * @author Andrei Shakirin
  */
