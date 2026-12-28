@@ -94,7 +94,7 @@
         <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
         <spring-javaformat-maven-plugin.version>0.0.48</spring-javaformat-maven-plugin.version>
         <spring-ai.version>2.1.1</spring-ai.version>
-        <awssdk.version>2.61.3</awssdk.version>
+        <awssdk.version>2.61.7</awssdk.version>
     </properties>
 
 
