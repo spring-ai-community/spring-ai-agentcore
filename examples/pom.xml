@@ -27,6 +27,7 @@
         <module>simple-spring-boot-app</module>
         <module>spring-ai-agentcore-observability</module>
         <module>spring-ai-browser</module>
+        <module>spring-ai-web-search</module>
         <module>spring-ai-extended-chat-client</module>
         <module>spring-ai-memory-integration</module>
         <module>spring-ai-reactive-runtime</module>

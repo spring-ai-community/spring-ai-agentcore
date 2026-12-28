@@ -16,6 +16,7 @@ An open-source library that brings Amazon Bedrock AgentCore capabilities into Sp
 | [Memory](spring-ai-agentcore-memory/) | Short-term (conversation history) and long-term memory (semantic, preferences, summaries, episodic) |
 | [Browser](spring-ai-agentcore-browser/) | Web navigation, content extraction, screenshots, form interaction via Playwright |
 | [Code Interpreter](spring-ai-agentcore-code-interpreter/) | Secure Python/JavaScript/TypeScript execution with file retrieval |
+| [Web Search](spring-ai-agentcore-web-search/) | `webSearch` tool backed by the AWS-managed AgentCore Web Search, with domain, date and result limits |
 | [Artifact Store](spring-ai-agentcore-artifact-store/) | Session-scoped, TTL-based storage for generated files |
 | [Common](spring-ai-agentcore-common/) | Shared utilities — automatic User-Agent tagging for AWS SDK clients |
 | [BOM](spring-ai-agentcore-bom/) | Bill of Materials for version alignment |
@@ -126,6 +127,7 @@ See [examples/terraform/](examples/terraform/) for infrastructure-as-code with I
 | [spring-ai-identity-agentcore](examples/spring-ai-identity-agentcore/) | Ambient Runtime workload-token and API-key retrieval |
 | [spring-ai-extended-chat-client](examples/spring-ai-extended-chat-client/) | OAuth auth with per-user memory isolation |
 | [spring-ai-browser](examples/spring-ai-browser/) | Web browsing and screenshots |
+| [spring-ai-web-search](examples/spring-ai-web-search/) | Answering with current web results and cited sources |
 | [spring-ai-payments](examples/spring-ai-payments/) | Paying for x402 APIs: interceptor, `paidHttpRequest` tool and own integration |
 | [spring-ai-simple-chat-client](examples/spring-ai-simple-chat-client/) | Traditional Spring AI (without runtime starter) |
 | [spring-ai-reactive-runtime](examples/spring-ai-reactive-runtime/) | AgentCore runtime on a reactive (Netty) server with reactive throttling |
