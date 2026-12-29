@@ -17,6 +17,7 @@
 package org.springaicommunity.agentcore.evaluations.client;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Result from an AgentCore evaluation.
@@ -48,8 +49,8 @@ public record EvaluationResult(String evaluatorId, Double score, String label, S
 		List<String> ignoredReferenceInputFields) {
 
 	public EvaluationResult {
-		ignoredReferenceInputFields = (ignoredReferenceInputFields != null) ? List.copyOf(ignoredReferenceInputFields)
-				: List.of();
+		ignoredReferenceInputFields = (ignoredReferenceInputFields != null)
+				? ignoredReferenceInputFields.stream().filter(Objects::nonNull).toList() : List.of();
 	}
 
 	/**

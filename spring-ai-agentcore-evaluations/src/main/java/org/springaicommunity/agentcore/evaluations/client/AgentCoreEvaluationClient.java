@@ -222,6 +222,9 @@ public class AgentCoreEvaluationClient {
 	// (expected response) need different contexts, so they go into separate entries.
 	private static List<EvaluationReferenceInput> toReferenceInputs(ReferenceInputs reference,
 			List<Map<String, Object>> sessionSpans) {
+		if (sessionSpans.stream().anyMatch(Objects::isNull)) {
+			throw new IllegalArgumentException("Ground truth needs non-null spans");
+		}
 		String sessionId = sessionId(sessionSpans);
 		if (sessionId == null) {
 			throw new IllegalArgumentException("Ground truth needs spans with a session.id attribute");
@@ -336,6 +339,9 @@ public class AgentCoreEvaluationClient {
 	private List<EvaluationResult> mapResults(List<EvaluationResultContent> results) {
 		List<EvaluationResult> mapped = new ArrayList<>();
 		for (EvaluationResultContent result : results) {
+			if (result == null) {
+				continue;
+			}
 			logger.debug(
 					"API result - evaluatorId: {}, value: {}, label: {}, explanation: {}, "
 							+ "errorCode: {}, errorMessage: {}",
