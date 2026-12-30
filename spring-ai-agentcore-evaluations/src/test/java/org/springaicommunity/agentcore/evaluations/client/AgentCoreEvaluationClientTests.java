@@ -271,4 +271,16 @@ class AgentCoreEvaluationClientTests {
 			.evaluate("Builtin.Correctness", spans, ReferenceInputs.expectedResponse("x")));
 	}
 
+	@Test
+	void rejectsSpansFromMultipleSessionsWhenGroundTruthIsGiven() {
+		BedrockAgentCoreClient sdk = mock(BedrockAgentCoreClient.class);
+		List<Map<String, Object>> spans = List.of(Map.of("traceId", "t1", "attributes", Map.of("session.id", "s1")),
+				Map.of("traceId", "t1", "attributes", Map.of("session.id", "s2")));
+
+		assertThatIllegalArgumentException()
+			.isThrownBy(() -> new AgentCoreEvaluationClient(sdk).evaluate("Builtin.Correctness", spans,
+					ReferenceInputs.expectedResponse("x")))
+			.withMessage("Ground truth needs spans of one session, but got sessions [s1, s2]");
+	}
+
 }
