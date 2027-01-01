@@ -16,6 +16,7 @@
 
 package org.springaicommunity.agentcore.evaluations.client;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -239,6 +240,47 @@ class AgentCoreEvaluationClientTests {
 		assertThat(result.traceId()).isEqualTo("trace-1");
 		assertThat(result.spanId()).isNull();
 		assertThat(result.ignoredReferenceInputFields()).containsExactly("expectedResponse");
+	}
+
+	@Test
+	void skipsNullResultsAndNullIgnoredReferenceFields() {
+		BedrockAgentCoreClient sdk = mock(BedrockAgentCoreClient.class);
+		EvaluationResultContent valid = EvaluationResultContent.builder()
+			.evaluatorId("Builtin.Helpfulness")
+			.value(0.9)
+			.ignoredReferenceInputFields(Arrays.asList("expectedResponse", null))
+			.build();
+		given(sdk.evaluate(any(EvaluateRequest.class)))
+			.willReturn(EvaluateResponse.builder().evaluationResults(Arrays.asList(null, valid)).build());
+
+		List<EvaluationResult> results = new AgentCoreEvaluationClient(sdk).evaluate("Builtin.Helpfulness",
+				List.of(Map.of("k", "v")));
+
+		assertThat(results).hasSize(1);
+		assertThat(results.get(0).evaluatorId()).isEqualTo("Builtin.Helpfulness");
+		assertThat(results.get(0).ignoredReferenceInputFields()).containsExactly("expectedResponse");
+	}
+
+	@Test
+	void rejectsNullSpansWhenGroundTruthIsGiven() {
+		BedrockAgentCoreClient sdk = mock(BedrockAgentCoreClient.class);
+		List<Map<String, Object>> spans = Arrays.asList(null,
+				Map.of("traceId", "t1", "attributes", Map.of("session.id", "s1")));
+
+		assertThatIllegalArgumentException().isThrownBy(() -> new AgentCoreEvaluationClient(sdk)
+			.evaluate("Builtin.Correctness", spans, ReferenceInputs.expectedResponse("x")));
+	}
+
+	@Test
+	void rejectsSpansFromMultipleSessionsWhenGroundTruthIsGiven() {
+		BedrockAgentCoreClient sdk = mock(BedrockAgentCoreClient.class);
+		List<Map<String, Object>> spans = List.of(Map.of("traceId", "t1", "attributes", Map.of("session.id", "s1")),
+				Map.of("traceId", "t1", "attributes", Map.of("session.id", "s2")));
+
+		assertThatIllegalArgumentException()
+			.isThrownBy(() -> new AgentCoreEvaluationClient(sdk).evaluate("Builtin.Correctness", spans,
+					ReferenceInputs.expectedResponse("x")))
+			.withMessage("Ground truth needs spans of one session, but got sessions [s1, s2]");
 	}
 
 }

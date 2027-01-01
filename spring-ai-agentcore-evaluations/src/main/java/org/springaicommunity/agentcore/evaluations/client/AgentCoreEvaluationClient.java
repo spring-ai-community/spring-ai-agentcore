@@ -78,8 +78,8 @@ public class AgentCoreEvaluationClient {
 	 * @param referenceInputs the ground truth, or {@code null} for none
 	 * @return list of evaluation results
 	 * @throws IllegalArgumentException if ground truth is given but the spans carry no
-	 * {@code session.id}, or an expected response is given for spans of more than one
-	 * trace
+	 * {@code session.id}, carry more than one distinct {@code session.id}, or an expected
+	 * response is given for spans of more than one trace
 	 */
 	public List<EvaluationResult> evaluate(String evaluatorId, List<Map<String, Object>> sessionSpans,
 			ReferenceInputs referenceInputs) {
@@ -222,10 +222,18 @@ public class AgentCoreEvaluationClient {
 	// (expected response) need different contexts, so they go into separate entries.
 	private static List<EvaluationReferenceInput> toReferenceInputs(ReferenceInputs reference,
 			List<Map<String, Object>> sessionSpans) {
-		String sessionId = sessionId(sessionSpans);
-		if (sessionId == null) {
+		if (sessionSpans.stream().anyMatch(Objects::isNull)) {
+			throw new IllegalArgumentException("Ground truth needs non-null spans");
+		}
+		List<String> sessionIds = sessionIds(sessionSpans);
+		if (sessionIds.isEmpty()) {
 			throw new IllegalArgumentException("Ground truth needs spans with a session.id attribute");
 		}
+		if (sessionIds.size() > 1) {
+			throw new IllegalArgumentException(
+					"Ground truth needs spans of one session, but got sessions " + sessionIds);
+		}
+		String sessionId = sessionIds.get(0);
 		List<EvaluationReferenceInput> inputs = new ArrayList<>(2);
 		if (!reference.assertions().isEmpty() || !reference.expectedToolNames().isEmpty()) {
 			EvaluationReferenceInput.Builder session = EvaluationReferenceInput.builder()
@@ -261,13 +269,17 @@ public class AgentCoreEvaluationClient {
 		return EvaluationContent.fromText(text);
 	}
 
-	private static String sessionId(List<Map<String, Object>> sessionSpans) {
-		for (Map<String, Object> span : sessionSpans) {
-			if (span.get("attributes") instanceof Map<?, ?> attributes && attributes.get("session.id") != null) {
-				return attributes.get("session.id").toString();
-			}
-		}
-		return null;
+	private static List<String> sessionIds(List<Map<String, Object>> sessionSpans) {
+		return sessionSpans.stream()
+			.map((span) -> span.get("attributes"))
+			.filter(Map.class::isInstance)
+			.map(Map.class::cast)
+			.map((attributes) -> attributes.get("session.id"))
+			.filter(Objects::nonNull)
+			.map(Object::toString)
+			.distinct()
+			.sorted()
+			.toList();
 	}
 
 	private static List<String> traceIds(List<Map<String, Object>> sessionSpans) {
@@ -336,6 +348,10 @@ public class AgentCoreEvaluationClient {
 	private List<EvaluationResult> mapResults(List<EvaluationResultContent> results) {
 		List<EvaluationResult> mapped = new ArrayList<>();
 		for (EvaluationResultContent result : results) {
+			if (result == null) {
+				logger.warn("Skipping null evaluation result entry");
+				continue;
+			}
 			logger.debug(
 					"API result - evaluatorId: {}, value: {}, label: {}, explanation: {}, "
 							+ "errorCode: {}, errorMessage: {}",
@@ -362,7 +378,12 @@ public class AgentCoreEvaluationClient {
 				.evaluatorName(result.evaluatorName())
 				.evaluationDimensionName(result.evaluationDimensionName());
 			if (result.hasIgnoredReferenceInputFields()) {
-				mappedResult.ignoredReferenceInputFields(result.ignoredReferenceInputFields());
+				List<String> ignoredFields = result.ignoredReferenceInputFields();
+				if (ignoredFields != null && ignoredFields.stream().anyMatch(Objects::isNull)) {
+					logger.warn("Dropping null entries from ignoredReferenceInputFields for evaluator {}",
+							result.evaluatorId());
+				}
+				mappedResult.ignoredReferenceInputFields(ignoredFields);
 			}
 			SpanContext context = (result.context() != null) ? result.context().spanContext() : null;
 			if (context != null) {
